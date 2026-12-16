@@ -1,0 +1,5 @@
+anthropic>=2.22
+playwright>=1.64
+pydantic>=2.10
+pytest>=9
+pytest-playwright>=0.8

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Demo shop</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 24rem; margin: 3rem auto; padding: 0 1rem; color: #1c2430; }
+  label { display: block; margin-top: .8rem; }
+  input { width: 100%; box-sizing: border-box; padding: .5rem; font: inherit; }
+  button { margin-top: 1rem; padding: .5rem 1rem; font: inherit; }
+  [role=alert] { color: #b3261e; } [hidden] { display: none; }
+</style>
+</head>
+<body data-bug="__BUG__">
+<main id="login">
+  <h1>Login page</h1>
+  <form id="login-form" novalidate>
+    <label for="username">Username</label><input id="username" autocomplete="username">
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password">
+    <button>Login</button>
+  </form>
+  <p id="login-error" role="alert"></p>
+</main>
+<main id="shop" hidden>
+  <h1>Secure area</h1>
+  <p>You logged into a secure area!</p>
+  <form id="cart-form" novalidate>
+    <p>Notebook, $10 each</p>
+    <label for="quantity">Quantity</label><input id="quantity" inputmode="numeric">
+    <button>Add to cart</button>
+  </form>
+  <p id="cart-error" role="alert"></p>
+  <p id="cart" role="status">Your cart is empty</p>
+  <button id="logout">Logout</button>
+</main>
+<script>
+  const $ = id => document.getElementById(id), bug = document.body.dataset.bug;
+  let items = 0;
+  function show(secure) {
+    $("login").hidden = secure; $("shop").hidden = !secure;
+    location.hash = secure ? "secure" : "";
+  }
+  $("login-form").onsubmit = e => {
+    e.preventDefault();
+    const user = $("username").value, pass = $("password").value;
+    if (!user || !pass) { $("login-error").textContent = "Username and password are required"; return; }
+    if (user !== "tomsmith") { $("login-error").textContent = "Your username is invalid!"; return; }
+    if (pass !== "SuperSecretPassword!" && bug !== "login") {
+      $("login-error").textContent = "Your password is invalid!"; return;
+    }
+    $("login-error").textContent = "";
+    show(true);
+  };
+  $("cart-form").onsubmit = e => {
+    e.preventDefault();
+    const n = Number($("quantity").value);
+    if (!Number.isInteger(n) || n < 1 || n > 10) {
+      $("cart-error").textContent = "Quantity must be between 1 and 10"; return;
+    }
+    $("cart-error").textContent = "";
+    items += n;
+    $("cart").textContent = `Items in cart: ${items}. Total: $${bug === "total" ? items * 10 + 1 : items * 10}`;
+  };
+  $("logout").onclick = () => { $("login-form").reset(); show(false); };
+  location.hash = "";
+</script>
+</body>
+</html>

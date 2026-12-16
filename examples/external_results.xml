@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made-up results for the demo app, as a Selenium run might report them.
+     test_quantity_limit is reported as failed although the feature works. -->
+<testsuites>
+  <testsuite name="shop" tests="6" failures="1" errors="0" skipped="1" time="9.4">
+    <testcase classname="shop.LoginTest" name="test_valid_login" time="2.1"/>
+    <testcase classname="shop.LoginTest" name="test_wrong_password" time="1.9"/>
+    <testcase classname="shop.CartTest" name="test_quantity_limit" time="3.0">
+      <failure message="NoSuchElementException: #qty-error">at CartTest.java:41</failure>
+    </testcase>
+    <testcase classname="shop.CartTest" name="test_checkout_total" time="2.4"/>
+    <testcase classname="shop.CartTest" name="test_empty_cart" time="0"/>
+    <testcase classname="shop.CartTest" name="test_discount_code"><skipped/></testcase>
+  </testsuite>
+</testsuites>

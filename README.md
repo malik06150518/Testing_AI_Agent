@@ -1,49 +1,131 @@
-# AI Test Automation Agent (Mocked)
+# AI Testing Agent
 
-A **mocked AI agent** for test automation. It is a rule-based planner, not a real LLM,
-that mimics how an AI testing agent works: it reads a plain-English test goal, inspects
-the page, decides the next action, executes it and verifies the result.
+Give it an instruction in plain English. Claude explores your site in a real browser and writes
+functional, end-to-end and negative tests. pytest then runs them, as often as you like, without
+any AI involved. It can also check results reported by **other** automation tools, by re-running
+the same scenarios itself and scoring how far each result can be trusted.
 
-Built with **Python, pytest and Playwright**. No API key or paid service is required.
+Built with Python, pytest and Playwright. Made to be used from PyCharm.
 
-## How it works
-1. A test goal is written in plain English, e.g.
-   `Log in with username 'tomsmith' and password 'SuperSecretPassword!', then verify 'You logged into a secure area!' is shown`
-2. The planner parses the goal into steps.
-3. For each step it reads the page's accessibility snapshot and finds the matching element.
-4. Playwright performs the action (fill, click) and verifies the expected text.
-5. A test passes only if at least one verification succeeds.
+## Set up
+In PyCharm, open the project, create a virtual environment for it, then in the Terminal tab:
 
-## Project structure
 ```
-agent/planner.py     parses goals and picks page elements
-agent/runner.py      the agent loop that runs the steps
-demo_app/login.html  demo page under test
-tests/               pytest tests with plain-English goals
-conftest.py          local demo server and the ai_agent fixture
-pytest.ini           pytest and browser options
-```
-
-## Setup
-```bash
-pip install pytest pytest-playwright
+pip install -r requirements.txt
 playwright install chromium
 ```
 
-## Run
-```bash
-pytest -v
-pytest --headed --browser-channel chrome   # watch it in Google Chrome
+Only these need a Claude account: `main.py`, `--ai-review` and `--heal`. Sign in with
+`ant auth login` ([Anthropic's CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)),
+or set `ANTHROPIC_API_KEY` as an environment variable. API use is billed to that account.
+
+## Run from PyCharm
+Pick one from the run configuration list at the top right:
+
+| Configuration | What it does |
+|---|---|
+| All tests | everything, including the agent's own tests |
+| Functional / Negative / E2E (visible browser) | one type of test |
+| Regression | replays saved suites and compares them with the baseline |
+| Update baseline | replays saved suites and remembers the results |
+| Audit example results | checks `examples/external_results.xml`; two results fail on purpose |
+
+Afterwards, open `reports/latest/report.html` for steps, screenshots and scores.
+
+## 1. Create tests from an instruction
 ```
+python main.py "Test login and the cart, including bad input" --url demo --name shop
+python main.py "Test the search" --url https://staging.example.com --name search
+```
+This saves `suites/<name>.suite.json`. **Review it**: the expected results are Claude's reading of
+your instruction. Use a test environment, because the agent clicks and submits for real. It is kept
+to the site you name; `--allow-host` adds others.
 
-## Supported goal steps
+Write passwords as `{{env:SHOP_PASSWORD}}` in the instruction. The value is read from that
+environment variable when a test runs, and isn't written to the suite or report. A page that
+displays the value would still show it in a screenshot or snapshot.
+
+## 2. Run them
+```
+pytest -m negative                        # or functional, e2e
+pytest -m regression                      # all saved suites
+pytest -m regression --update-baseline    # accept the current results
+pytest -m regression -k search --base-url https://other-environment.example.com
+pytest -m regression --heal               # let Claude find elements that have moved
+```
+- **failed**: a check did not hold, so it is probably a bug.
+- **error**: a step couldn't be carried out, so the test proves nothing.
+
+`--heal` can only change how an action finds its element, never what a test checks.
+
+## 3. Check another tool's results
+```
+pytest tests/test_audit.py --audit-file results.xml
+```
+Reads JUnit XML (Selenium, Cypress, pytest, TestNG, Robot Framework...) and Playwright JSON.
+To have the agent repeat those tests itself, first create matching cases:
+
+```
+python main.py "Reproduce these tests" --url https://staging.example.com --name recheck --from-results results.xml
+```
+Claude isn't told what the other tool reported. Cases are matched by `source_ref`, which holds the
+other test's id; you can also set it by hand.
+
+### The score
+It rates the **reported result**, not the product. A real failure with good evidence scores high.
+
+| Points | For |
+|---|---|
+| 50 | the agent's own run gives the same result |
+| 20 | evidence: assertion count, output, failure trace |
+| 10 | it really executed (a pass in 0 s did not) |
+| 10 | no retries |
+| 10 | the test code has assertions (`--audit-source <folder>`; add `--ai-review` for Claude's opinion) |
+
+Unknown items earn half, except the agent's own run, which earns nothing until it is done. An
+unconfirmed result therefore can't exceed 50.
+
+| Verdict | Meaning |
+|---|---|
+| CONFIRMED | the agent got the same result, with a score of at least 70 |
+| UNVERIFIED | plausible, but nothing independent confirms it (shown as skipped) |
+| SUSPECT | weak evidence, or a pass that checks nothing |
+| FALSE PASS / FALSE FAIL | the agent got the opposite result |
+
+One false pass, or totals in the file that don't add up, makes the whole run NOT TRUSTED whatever
+the average. `--min-score 70` also fails anything below that score. The weights are a starting
+point and live in `agent/scoring.py`.
+
+## Write tests by hand
+```python
+def test_search(ai_agent):
+    passed, log = ai_agent("Type 'Alan Turing' into the 'Search' field, then click 'Search', "
+                           "then verify 'Bletchley Park' is shown", "https://en.wikipedia.org/")
+    assert passed, "\n".join(log)
+```
+These goals use no AI, only the phrases below. Anything else is refused rather than skipped.
+
 - `log in with username 'u' and password 'p'`
-- `type 'value' into the 'Field' field`
-- `click 'Name'`
-- `verify 'text' is shown`
+- `type 'value' into the 'Field' field`, `select 'option' from the 'Field' list`
+- `click 'Name'`, `press 'Enter'`, `open '/path'`
+- `verify 'text' is shown`, `verify 'text' is not shown`, `verify the url contains 'text'`
 
-Every goal must include a verify step.
+## Try it on a broken app
+Set the environment variable `DEMO_BUG=login` (any password works) or `DEMO_BUG=total` (wrong
+total), run Regression, and see it caught.
 
-## Limitations
-This is a demonstration, not a real AI. It only understands the phrases above and does
-not interpret free-form instructions.
+## Limits
+- Web pages in Chromium only: no API, mobile, visual or performance testing yet.
+- The agent can be wrong too. Read the log before acting on FALSE PASS or FALSE FAIL.
+- `tests/test_wikipedia.py` needs internet access and can break when Wikipedia changes.
+
+## Layout
+```
+main.py              creates suites from an instruction
+conftest.py          connects the agent to pytest
+agent/planner.py     fixed-phrase planner and AI planner
+agent/browser.py     carries out single steps    agent/runner.py   runs a case
+agent/results.py     reads other tools' files    agent/scoring.py  scores them
+agent/llm.py         all calls to Claude         agent/report.py   HTML and JSON report
+suites/              saved suites and baseline   demo_app/         app to practise on
+```
