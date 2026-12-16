@@ -49,8 +49,10 @@ def write_report(folder, cases, scores=(), run_score=None):
                     "<table><tr><th>Case<th>Type<th>Result<th>Time</tr>")
         for c, note in cases:
             picture = f'<img src="{escape(c.screenshot)}" alt="Final page" loading="lazy">' if c.screenshot else ""
+            page = f"<details><summary>Page contents</summary><pre>{escape(c.page)}</pre></details>" if c.page else ""
+            trace = f'<p>Trace: <a href="{escape(c.trace)}">{escape(c.trace)}</a></p>' if c.trace else ""
             html.append(f"<tr><td><details{'' if c.status == 'passed' else ' open'}><summary>{escape(c.title)}"
-                        f"</summary><pre>{escape(chr(10).join(c.log))}</pre>{picture}</details>"
+                        f"</summary><pre>{escape(chr(10).join(c.log))}</pre>{page}{trace}{picture}</details>"
                         f"<td>{escape(c.type)}<td>{_tag(c.status)}<br>{escape(note)}<td>{c.duration:g} s</tr>")
         html.append("</table>")
     path = folder / "report.html"

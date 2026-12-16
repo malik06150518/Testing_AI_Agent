@@ -9,6 +9,13 @@ from agent.models import resolve_env
 
 SNAPSHOT_LIMIT = 30_000
 
+# How login forms name their parts, most specific first.
+LOGIN = {
+    "username": (r"^user ?name", r"user", r"e-?mail", r"login|account"),
+    "password": (r"^password$", r"pass"),
+    "submit": (r"^((log|sign) ?in|submit)$", r"(log|sign) ?in|submit"),
+}
+
 
 class StepError(Exception):
     """The step could not be carried out (element missing, navigation blocked...)."""
@@ -69,10 +76,10 @@ class BrowserSession:
         if not self.allowed(self.page.url):
             raise StepError(f"left the site under test: {self.page.url}")
 
-    def snapshot(self):
+    def snapshot(self, limit=SNAPSHOT_LIMIT):
         text = self.page.locator("body").aria_snapshot()
-        if len(text) > SNAPSHOT_LIMIT:
-            text = text[:SNAPSHOT_LIMIT] + f"\n[cut: {len(text) - SNAPSHOT_LIMIT} more characters]"
+        if len(text) > limit:
+            text = text[:limit] + f"\n[cut: {len(text) - limit} more characters]"
         return f"URL: {self.page.url}\nTITLE: {self.page.title()}\n\n{text}"
 
     # -- finding elements ---------------------------------------------------
@@ -96,6 +103,9 @@ class BrowserSession:
             yield page.get_by_test_id(v)
         elif target.by == "css":
             yield page.locator(v)
+        elif target.by == "login":
+            for pattern in LOGIN[v]:
+                yield page.get_by_role("button" if v == "submit" else "textbox", name=re.compile(pattern, re.I))
         elif action in ("fill", "select"):
             roles = ("combobox", "listbox") if action == "select" else ("textbox", "searchbox", "combobox", "spinbutton")
             for exact in (True, False):
@@ -120,7 +130,7 @@ class BrowserSession:
                     count = visible.count()
                 except PlaywrightError as e:
                     raise StepError(f"bad target {target}: {_first_line(e)}") from e
-                if count == 1 or (count > 1 and target.by == "auto"):
+                if count == 1 or (count > 1 and target.by in ("auto", "login")):
                     return visible.first
                 if count > 1:
                     raise StepError(f"{count} visible elements match {target}; be more specific")

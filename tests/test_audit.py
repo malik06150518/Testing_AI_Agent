@@ -12,7 +12,7 @@ def test_result(external_test, audit, request):
         pytest.skip("the other tool skipped this test")
     text = f"{score.verdict}, {score.score}/100\n{score.why}"
     if agent_run:
-        text += "\n\nagent's own run:\n" + "\n".join(agent_run.log)
+        text += "\n\nagent's own run:\n" + "\n".join(agent_run.full_log)
     assert score.verdict not in ("FALSE PASS", "FALSE FAIL", "SUSPECT"), text
     assert score.score >= request.config.getoption("min_score"), text
     if score.verdict == "UNVERIFIED":

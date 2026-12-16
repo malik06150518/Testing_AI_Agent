@@ -20,12 +20,19 @@ def _auto(value):
     return Target(by="auto", value=value)
 
 
+def _login(part):
+    return Target(by="login", value=part)
+
+
+VERIFY = r"(?:verify|check|confirm|assert)(?: that)?"
+
+
 # phrase -> function(quoted values) -> steps. Order matters: longer phrases first.
 PHRASES = [
     (rf"log ?in with username {Q} and password {Q}", lambda u, p: [
-        Step(action="fill", target=_auto("Username"), value=u),
-        Step(action="fill", target=_auto("Password"), value=p),
-        Step(action="click", target=_auto("Login"))]),
+        Step(action="fill", target=_login("username"), value=u),
+        Step(action="fill", target=_login("password"), value=p),
+        Step(action="click", target=_login("submit"))]),
     (rf"(?:type|enter) {Q} (?:into|in) the {Q} field", lambda v, f: [
         Step(action="fill", target=_auto(f), value=v)]),
     (rf"select {Q} (?:from|in) the {Q} (?:field|list)", lambda v, f: [
@@ -33,9 +40,9 @@ PHRASES = [
     (rf"(?:go to|open) {Q}", lambda u: [Step(action="goto", value=u)]),
     (rf"press {Q}", lambda k: [Step(action="press", value=k)]),
     (rf"click(?: on)? {Q}", lambda n: [Step(action="click", target=_auto(n))]),
-    (rf"verify(?: that)? {Q} is not shown", lambda t: [Step(action="expect_no_text", value=t)]),
-    (rf"verify(?: that)? {Q} is shown", lambda t: [Step(action="expect_text", value=t)]),
-    (rf"verify(?: that)? the url contains {Q}", lambda t: [Step(action="expect_url", value=t)]),
+    (rf"{VERIFY} {Q} is not shown", lambda t: [Step(action="expect_no_text", value=t)]),
+    (rf"{VERIFY} {Q} is shown", lambda t: [Step(action="expect_text", value=t)]),
+    (rf"{VERIFY} the url contains {Q}", lambda t: [Step(action="expect_url", value=t)]),
 ]
 
 
@@ -205,7 +212,7 @@ class AIPlanner:
         for case in cases:
             result = run_case(self.browser, case, self.base_url, allowed_hosts=self.allowed_hosts)
             if result.status == "error":
-                broken.append(f"{case.id}:\n" + "\n".join(result.log))
+                broken.append(f"{case.id}:\n" + "\n".join(result.full_log))
         if broken and self.repairs_left:
             self.repairs_left -= 1
             return "These cases could not be carried out:\n\n" + "\n\n".join(broken), False, None

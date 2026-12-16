@@ -5,18 +5,27 @@ from pathlib import Path
 from playwright.sync_api import Error as PlaywrightError
 
 from agent.browser import BrowserSession, CheckFailed, StepError
-from agent.models import CaseResult, StepResult
+from agent.models import ENV, CaseResult, StepResult, hide_env
+
+PAGE_LIMIT = 5_000
 
 
-def run_case(browser, case, base_url, report_dir=None, allowed_hosts=(), timeout=5.0, healer=None):
+def run_case(browser, case, base_url, report_dir=None, allowed_hosts=(), timeout=5.0, healer=None,
+             tracing="off"):
     """Run one case in a fresh browser context.
 
     healer(step, snapshot, error) may suggest a new target when an ACTION can't find its
     element. Checks are never healed: changing a check would hide the bug it just found.
+
+    tracing: "on", "off" or "retain-on-failure". A trace records everything typed, so cases
+    that use {{env:NAME}} secrets are never traced.
     """
     started = time.perf_counter()
-    results, status, screenshot = [], "passed", None
+    results, status, screenshot, page, trace = [], "passed", None, "", None
+    traced = report_dir and tracing != "off" and not any(ENV.search(s.value or "") for s in case.steps)
     with BrowserSession(browser, base_url, allowed_hosts, timeout) as session:
+        if traced:
+            session.context.tracing.start(screenshots=True, snapshots=True)
         try:
             session.open(case.start)
             for step in case.steps:
@@ -31,6 +40,11 @@ def run_case(browser, case, base_url, report_dir=None, allowed_hosts=(), timeout
         except StepError as e:
             results.append(StepResult(step=f"open {case.start or base_url}", ok=False, detail=str(e)))
             status = "error"
+        if status != "passed":
+            try:
+                page = hide_env(session.snapshot(PAGE_LIMIT), case.steps)
+            except PlaywrightError:
+                pass
         if report_dir:
             path = Path(report_dir) / f"{case.id}.png"
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,9 +53,15 @@ def run_case(browser, case, base_url, report_dir=None, allowed_hosts=(), timeout
                 screenshot = path.name
             except PlaywrightError:
                 pass  # a missing picture must not change the verdict
+        if traced:
+            if tracing == "on" or status != "passed":
+                trace = f"{case.id}-trace.zip"
+                session.context.tracing.stop(path=Path(report_dir) / trace)
+            else:
+                session.context.tracing.stop()
         return CaseResult(id=case.id, title=case.title, type=case.type, status=status, steps=results,
                           duration=round(time.perf_counter() - started, 2), url=session.page.url,
-                          screenshot=screenshot, page_errors=session.page_errors)
+                          screenshot=screenshot, page_errors=session.page_errors, page=page, trace=trace)
 
 
 def _do(session, step, healer):

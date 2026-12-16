@@ -6,6 +6,7 @@ import httpx2
 import pytest
 
 from agent import llm
+from agent.browser import BrowserSession
 from agent.demo import demo_server
 from agent.models import Step, Suite, Target, TestCase
 from agent.planner import AIPlanner, plan_goal
@@ -45,6 +46,11 @@ def test_goals_that_would_prove_too_little_are_refused(goal, message):
         plan_goal(goal)
 
 
+@pytest.mark.parametrize("word", ["verify", "check", "Confirm that", "assert"])
+def test_words_for_verify(word):
+    assert plan_goal(f"{word} 'Saved' is shown").steps[0].action == "expect_text"
+
+
 # -- runner ----------------------------------------------------------------------
 
 def test_planted_login_bug_is_caught(browser):
@@ -54,6 +60,41 @@ def test_planted_login_bug_is_caught(browser):
         assert run_case(browser, wrong, url).status == "passed"
     with demo_server(bug="login") as url:
         assert run_case(browser, wrong, url).status == "failed"
+
+
+@pytest.mark.parametrize("user, button", [("Email", "Sign in"), ("E-mail address", "Log in"), ("User", "Submit")])
+def test_login_forms_with_other_labels(browser, demo_url, user, button):
+    with BrowserSession(browser, demo_url) as session:
+        # The newsletter field and the Google button must not be mistaken for the login form.
+        session.page.set_content(f"""<button>Sign in with Google</button>
+            <label>{user}<input id=u></label><label>Password<input id=p type=password></label>
+            <button onclick="o.textContent = 'Hi ' + u.value + p.value">{button}</button><p id=o></p>""")
+        for s in plan_goal("log in with username 'al' and password 'x', verify 'Hi alx' is shown").steps:
+            session.do(s)
+
+
+def test_username_is_preferred_over_another_email_field(browser, demo_url):
+    with BrowserSession(browser, demo_url) as session:
+        session.page.set_content("<label>Newsletter email<input></label><label>Username<input id=u></label>")
+        session.do(plan_goal("log in with username 'al' and password 'x', verify 'y' is shown").steps[0])
+        assert session.page.locator("#u").input_value() == "al"
+
+
+def test_failures_keep_page_contents_and_trace(browser, demo_url, tmp_path):
+    failed = run_case(browser, login("wrong"), demo_url, tmp_path, timeout=.5, tracing="retain-on-failure")
+    assert "Your password is invalid!" in "\n".join(failed.full_log)
+    assert (tmp_path / failed.trace).stat().st_size > 0
+    passed = run_case(browser, login("SuperSecretPassword!"), demo_url, tmp_path, tracing="retain-on-failure")
+    assert passed.status == "passed" and not passed.trace and not passed.page
+
+
+def test_secrets_stay_out_of_failure_details(browser, demo_url, tmp_path, monkeypatch):
+    monkeypatch.setenv("SHOP_USER", "hush-hush")
+    result = run_case(browser, plan_goal("type '{{env:SHOP_USER}}' into the 'Username' field, verify 'x' is shown"),
+                      demo_url, tmp_path, timeout=.5, tracing="on")
+    assert result.status == "failed" and "{{env:SHOP_USER}}" in result.page
+    assert "hush-hush" not in result.model_dump_json()
+    assert not result.trace and not list(tmp_path.glob("*.zip"))
 
 
 def test_missing_element_is_an_error_not_a_failure(browser, demo_url):

@@ -3,4 +3,4 @@
 
 def test_suite(suite_case, run_suite_case):
     result, note = run_suite_case(*suite_case)
-    assert result.status == "passed", "\n".join(filter(None, [f"{result.status}: {note}", *result.log]))
+    assert result.status == "passed", "\n".join(filter(None, [f"{result.status}: {note}", *result.full_log]))

@@ -87,7 +87,8 @@ def run_agent_case(request, browser, demo_url):
         if label not in done:
             url = demo_url if url == "demo" else url
             file_safe = case.model_copy(update={"id": "".join(c if c.isalnum() else "_" for c in label)})
-            result = run_case(browser, file_safe, url, REPORT, healer=healer)
+            result = run_case(browser, file_safe, url, REPORT, healer=healer,
+                              tracing=config.getoption("tracing"))
             config.stash[STATE].cases.append((result, note(result)))
             done[label] = result
         return done[label]
@@ -101,7 +102,7 @@ def ai_agent(run_agent_case, request):
 
     def run(goal, url="demo"):
         result = run_agent_case(plan_goal(goal), url, f"{request.node.name}_{next(count)}")
-        return result.status == "passed", [f"{result.status}: {goal}", *result.log]
+        return result.status == "passed", [f"{result.status}: {goal}", *result.full_log]
     return run
 
 

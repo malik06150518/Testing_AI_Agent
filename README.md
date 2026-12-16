@@ -56,6 +56,15 @@ pytest -m regression --heal               # let Claude find elements that have m
 - **failed**: a check did not hold, so it is probably a bug.
 - **error**: a step couldn't be carried out, so the test proves nothing.
 
+For each failure, the log and report include the page contents. The report also links a Playwright
+trace, a step-by-step replay you can open with:
+
+```
+playwright show-trace reports/latest/<name>-trace.zip
+```
+A trace records everything typed, so tests that use `{{env:...}}` are never traced. Before sharing
+any other trace, remember that passwords written directly in a test are in it.
+
 `--heal` can only change how an action finds its element, never what a test checks.
 
 ## 3. Check another tool's results
@@ -105,10 +114,11 @@ def test_search(ai_agent):
 ```
 These goals use no AI, only the phrases below. Anything else is refused rather than skipped.
 
-- `log in with username 'u' and password 'p'`
+- `log in with username 'u' and password 'p'` (also finds forms labelled Email, Sign in and so on)
 - `type 'value' into the 'Field' field`, `select 'option' from the 'Field' list`
 - `click 'Name'`, `press 'Enter'`, `open '/path'`
-- `verify 'text' is shown`, `verify 'text' is not shown`, `verify the url contains 'text'`
+- `verify 'text' is shown`, `verify 'text' is not shown`, `verify the url contains 'text'`.
+  `check`, `confirm` and `assert` work in place of `verify`.
 
 ## Try it on a broken app
 Set the environment variable `DEMO_BUG=login` (any password works) or `DEMO_BUG=total` (wrong

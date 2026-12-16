@@ -16,8 +16,9 @@ class Target(BaseModel):
     """How to find one element on the page."""
     model_config = ConfigDict(extra="forbid")
 
-    by: Literal["role", "label", "placeholder", "text", "testid", "css", "auto"] = Field(
-        description="role is preferred. auto tries sensible strategies in turn.")
+    by: Literal["role", "label", "placeholder", "text", "testid", "css", "auto", "login"] = Field(
+        description="role is preferred. auto tries sensible strategies in turn. login is reserved "
+                    "for fixed-phrase goals.")
     value: str = Field(description="The role name, label text, placeholder, text, test id or CSS selector.")
     name: Optional[str] = Field(None, description="Accessible name. Only used with by=role.")
 
@@ -129,6 +130,8 @@ class CaseResult(BaseModel):
     url: str = ""
     screenshot: Optional[str] = None
     page_errors: list[str] = []
+    page: str = ""  # what the page contained when the case stopped, unless it passed
+    trace: Optional[str] = None
 
     @property
     def log(self):
@@ -136,6 +139,21 @@ class CaseResult(BaseModel):
                  + (f"\n       {s.detail}" if s.detail else "") for s in self.steps]
         lines += [f"page error: {e}" for e in self.page_errors]
         return lines
+
+    @property
+    def full_log(self):
+        return self.log + ([f"\nPage contents:\n{self.page}"] if self.page else [])
+
+
+ENV = re.compile(r"\{\{env:(\w+)\}\}")
+
+
+def hide_env(text, steps):
+    """Put the placeholders back wherever a page repeats a secret that was typed into it."""
+    for name in {n for s in steps for n in ENV.findall(s.value or "")}:
+        if os.environ.get(name):
+            text = text.replace(os.environ[name], f"{{{{env:{name}}}}}")
+    return text
 
 
 def resolve_env(text):
@@ -145,4 +163,4 @@ def resolve_env(text):
         if name not in os.environ:
             raise KeyError(f"environment variable {name} is not set")
         return os.environ[name]
-    return re.sub(r"\{\{env:(\w+)\}\}", lookup, text)
+    return ENV.sub(lookup, text)
