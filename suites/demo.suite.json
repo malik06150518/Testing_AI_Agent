@@ -1,0 +1,235 @@
+{
+  "name": "demo",
+  "instruction": "Hand-written example suite for the demo app",
+  "base_url": "demo",
+  "cases": [
+    {
+      "id": "valid_login",
+      "title": "A valid user reaches the secure area",
+      "type": "functional",
+      "start": "",
+      "steps": [
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Username"
+          },
+          "value": "tomsmith"
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Password"
+          },
+          "value": "SuperSecretPassword!"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Login"
+          }
+        },
+        {
+          "action": "expect_text",
+          "value": "You logged into a secure area!"
+        },
+        {
+          "action": "expect_url",
+          "value": "#secure"
+        }
+      ],
+      "source_ref": "shop.LoginTest::test_valid_login"
+    },
+    {
+      "id": "wrong_password",
+      "title": "A wrong password is rejected",
+      "type": "negative",
+      "start": "",
+      "steps": [
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Username"
+          },
+          "value": "tomsmith"
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Password"
+          },
+          "value": "wrong"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Login"
+          }
+        },
+        {
+          "action": "expect_text",
+          "value": "Your password is invalid!"
+        },
+        {
+          "action": "expect_no_text",
+          "value": "Secure area"
+        }
+      ],
+      "source_ref": "shop.LoginTest::test_wrong_password"
+    },
+    {
+      "id": "quantity_too_high",
+      "title": "More than 10 items is rejected",
+      "type": "negative",
+      "start": "",
+      "steps": [
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Username"
+          },
+          "value": "tomsmith"
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Password"
+          },
+          "value": "SuperSecretPassword!"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Login"
+          }
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Quantity"
+          },
+          "value": "11"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Add to cart"
+          }
+        },
+        {
+          "action": "expect_text",
+          "value": "Quantity must be between 1 and 10"
+        },
+        {
+          "action": "expect_text",
+          "value": "Your cart is empty"
+        }
+      ],
+      "source_ref": "shop.CartTest::test_quantity_limit"
+    },
+    {
+      "id": "buy_and_log_out",
+      "title": "Log in, add to the cart twice, log out",
+      "type": "e2e",
+      "start": "",
+      "steps": [
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Username"
+          },
+          "value": "tomsmith"
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Password"
+          },
+          "value": "SuperSecretPassword!"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Login"
+          }
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Quantity"
+          },
+          "value": "2"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Add to cart"
+          }
+        },
+        {
+          "action": "expect_text",
+          "value": "Items in cart: 2. Total: $20"
+        },
+        {
+          "action": "fill",
+          "target": {
+            "by": "label",
+            "value": "Quantity"
+          },
+          "value": "3"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Add to cart"
+          }
+        },
+        {
+          "action": "expect_text",
+          "value": "Items in cart: 5. Total: $50"
+        },
+        {
+          "action": "click",
+          "target": {
+            "by": "role",
+            "value": "button",
+            "name": "Logout"
+          }
+        },
+        {
+          "action": "expect_visible",
+          "target": {
+            "by": "role",
+            "value": "heading",
+            "name": "Login page"
+          }
+        }
+      ],
+      "source_ref": "shop.CartTest::test_checkout_total"
+    }
+  ]
+}
