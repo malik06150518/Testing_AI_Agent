@@ -7,7 +7,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-ACTIONS_NEEDING_TARGET = {"click", "fill", "select", "check", "expect_visible", "expect_value"}
+ACTIONS_NEEDING_TARGET = {"click", "fill", "select", "check", "expect_visible", "expect_gone", "expect_value"}
 ACTIONS_NEEDING_VALUE = {"goto", "fill", "select", "press", "expect_text", "expect_no_text",
                          "expect_url", "expect_value"}
 
@@ -30,7 +30,7 @@ class Step(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     action: Literal["goto", "click", "fill", "select", "check", "press", "expect_text",
-                    "expect_no_text", "expect_url", "expect_visible", "expect_value"]
+                    "expect_no_text", "expect_url", "expect_visible", "expect_gone", "expect_value"]
     target: Optional[Target] = None
     value: Optional[str] = Field(
         None, description="Text to type, key to press, path to open, or the expected text. "
@@ -74,10 +74,10 @@ class TestCase(BaseModel):
 
     @model_validator(mode="after")
     def _has_real_check(self):
-        # "Text X is absent" is also true on a blank page, so it can't be the only check.
-        if not any(s.is_check and s.action != "expect_no_text" for s in self.steps):
+        # "X is absent" is also true on a blank page, so it can't be the only check.
+        if not any(s.is_check and s.action not in ("expect_no_text", "expect_gone") for s in self.steps):
             raise ValueError("a case needs at least one check that something IS there "
-                             "(expect_no_text alone also passes on a blank page)")
+                             "(expect_no_text and expect_gone also pass on a blank page)")
         return self
 
 

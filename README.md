@@ -19,11 +19,35 @@ Only these need a Claude account: `main.py`, `--ai-review` and `--heal`. Sign in
 `ant auth login` ([Anthropic's CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)),
 or set `ANTHROPIC_API_KEY` as an environment variable. API use is billed to that account.
 
+## Use it from a web page
+For testers who don't want to touch code. In PyCharm, run **Tester UI** (or `python tester_ui.py`) and
+leave it running. A page opens at http://127.0.0.1:8765/, where the tester gives:
+
+1. **Website address**, or `demo` for the practice shop.
+2. **Instruction**, in their own words or as exact steps.
+   - *In my own words*: the agent looks at the site and creates the tests. If Claude is set up it does
+     this. Otherwise a built-in test creator (`agent/drafter.py`) covers opening the page, its links, a
+     search and logging in, and says which parts of the instruction it made no test for. It tries
+     things out on the site first, so expected texts are what the site shows now: read them.
+   - *Exact steps*: one test per line in the phrases listed under "Write tests by hand". Start a line
+     with `Negative:` or `E2E:` to set its type.
+3. **What to test**: functional, negative, end to end, regression.
+
+Results appear as each test finishes, with steps, screenshots and a link to the full report. **Save
+tests** keeps them in `suites/` with their current results as the baseline; ticking Regression runs
+the saved tests for that address again. If there are none, it creates them from the instruction and
+saves those that pass. Runs are kept in `reports/ui/`, including the instruction as
+typed, so write real passwords as `{{env:NAME}}` and set them in the run configuration. Keep a
+configuration that holds passwords out of Git.
+
+The page only works on the computer running it, has no login, and does one run at a time.
+
 ## Run from PyCharm
 Pick one from the run configuration list at the top right:
 
 | Configuration | What it does |
 |---|---|
+| Tester UI | opens the web page above and keeps it running |
 | All tests | everything, including the agent's own tests |
 | Functional / Negative / E2E (visible browser) | one type of test |
 | Regression | replays saved suites and compares them with the baseline |
@@ -131,6 +155,9 @@ total), run Regression, and see it caught.
 
 ## Layout
 ```
+tester_ui.py         serves the tester's page     web/              the page itself
+agent/service.py     runs tests for the page      agent/suites.py   saved suites, baseline
+agent/drafter.py     creates tests without AI
 main.py              creates suites from an instruction
 conftest.py          connects the agent to pytest
 agent/planner.py     fixed-phrase planner and AI planner
