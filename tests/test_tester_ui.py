@@ -4,6 +4,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
@@ -201,6 +202,14 @@ def test_page_keeps_up_when_a_test_stops_halfway(ui, page, no_claude, monkeypatc
     finish(page, "4 of 5 passed")
     expect(page.get_by_text("(not run)").first).to_be_visible()
     assert not errors
+
+
+def test_page_opened_as_a_file_says_where_to_go(page):
+    page.goto((Path(__file__).parent.parent / "web" / "index.html").as_uri())
+    expect(page.get_by_role("heading", name="This is only the page's file")).to_be_visible()
+    expect(page.get_by_role("link", name="http://127.0.0.1:8765/")).to_be_visible()
+    expect(page.get_by_role("button", name="Run tests")).to_be_disabled()
+    expect(page.get_by_text("Can't reach the agent")).to_be_hidden()
 
 
 def test_settings_of_a_run_can_be_used_again(ui, page, no_claude):

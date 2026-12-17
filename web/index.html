@@ -38,6 +38,8 @@ main{display:grid;grid-template-columns:minmax(0,29rem) minmax(0,1fr);gap:24px;p
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:20px}
 #form{display:grid;gap:16px}
+#file{grid-column:1/-1;background:var(--warn-bg)}
+#file p{margin:6px 0 0}
 .step>h2{display:flex;align-items:center;gap:10px;font-size:19px;margin-bottom:14px}
 .step>h2 i{font:700 15px/28px "Segoe UI",sans-serif;width:28px;text-align:center;border-radius:50%;background:#ffd166;color:#3b2a00;flex:none}
 fieldset{border:0;padding:0;margin:0}
@@ -190,6 +192,10 @@ h3{font-size:18px}
   </svg>
 </div></header>
 <main class="wrap">
+<div id="file" class="card" hidden>
+  <h2>This is only the page's file</h2>
+  <p>It can't run tests when opened this way. Start <b>Tester UI</b> in PyCharm, then open <a href="http://127.0.0.1:8765/">http://127.0.0.1:8765/</a></p>
+</div>
 <form id="form" novalidate>
   <section class="card step">
     <h2><i>1</i>Which website?</h2>
@@ -584,7 +590,13 @@ async function info() {
 
 try { if (localStorage.form) restore(JSON.parse(localStorage.form)); } catch { /* start with an empty form */ }
 setMode();
-info().then(d => d.running && watch(d.running)).catch(x => complain("form", x.message));
+// Opened from disk or through an editor's preview, the page has no agent behind it.
+if (location.protocol.startsWith("http") && location.pathname === "/") {
+  info().then(d => d.running && watch(d.running)).catch(x => complain("form", x.message));
+} else {
+  $("file").hidden = false;
+  $("run").disabled = $("try").disabled = true;
+}
 }
 </script>
 </body>
