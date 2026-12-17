@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from agent import llm
+from agent.created import TYPES, make_case, slug
 from agent.demo import demo_server
 from agent.planner import plan_goal
 from agent.report import write_report
@@ -94,6 +95,28 @@ def ai_agent(run_agent_case, request):
     def run(goal, url="demo"):
         result = run_agent_case(plan_goal(goal), url, f"{request.node.name}_{next(count)}")
         return result.status == "passed", [f"{result.status}: {goal}", *result.full_log]
+    return run
+
+
+@pytest.fixture
+def run_steps(run_agent_case, baseline, request):
+    """run_steps("a step", "another step", start="/path") for the files in tests/created."""
+    function, config = request.function, request.config
+    kind = next((t for t in TYPES if request.node.get_closest_marker(t)), "functional")
+    name = slug(request.node.name.replace("[chromium]", "").removeprefix("test"))
+    count = iter(range(1, 1000))
+
+    def run(*steps, start=""):
+        __tracebackhide__ = True
+        case = make_case(function.__name__, function.__doc__, kind, steps, start)
+        number = next(count)
+        key = f"{request.path.stem.removeprefix('test_')}-{name}" + (f"_{number}" if number > 1 else "")
+        result = run_agent_case(case, config.getoption("base_url") or request.module.URL, key,
+                                lambda r: compare(baseline, key, r.status))
+        config.stash[STATE].statuses[key] = result.status
+        if result.status != "passed":
+            note = compare(baseline, key, result.status)
+            pytest.fail("\n".join([f"{result.status}: {note}", *result.full_log]))
     return run
 
 

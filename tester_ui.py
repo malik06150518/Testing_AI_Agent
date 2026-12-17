@@ -64,7 +64,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             return self._send(200, PAGE.read_bytes(), FILE_TYPES[".html"])
         if path == "/api/info":
-            return self._send(200, {"claude": has_claude(), "running": service.running(), "recent": service.recent()})
+            return self._send(200, {"claude": has_claude(), "running": service.running(), "recent": service.recent(),
+                                    "suites": service.saved_tests()})
         if match := re.fullmatch(r"/api/runs/([\d-]+)", path):
             run = service.view(match[1])
             return self._send(200, run) if run else self._send(404, {"message": "That run no longer exists."})

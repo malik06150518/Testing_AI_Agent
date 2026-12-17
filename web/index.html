@@ -37,9 +37,11 @@ header svg{width:clamp(220px,30vw,350px);flex:none;align-self:end}
 main{display:grid;grid-template-columns:minmax(0,29rem) minmax(0,1fr);gap:24px;padding-block:24px 56px;align-items:start}
 @media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:20px}
-#form{display:grid;gap:16px}
+#form{display:grid;gap:16px;counter-reset:step}
 #file{grid-column:1/-1;background:var(--warn-bg)}
 #file p{margin:6px 0 0}
+.step{counter-increment:step}
+.step>h2 i::before{content:counter(step);content:counter(step) / ""}
 .step>h2{display:flex;align-items:center;gap:10px;font-size:19px;margin-bottom:14px}
 .step>h2 i{font:700 15px/28px "Segoe UI",sans-serif;width:28px;text-align:center;border-radius:50%;background:#ffd166;color:#3b2a00;flex:none}
 fieldset{border:0;padding:0;margin:0}
@@ -78,7 +80,10 @@ button.quiet:hover{background:none!important;text-decoration-thickness:2px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
 .pair .group{margin:0}
 
-#scope .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#suites{display:grid;gap:10px}
+#suites .kind-card{padding-right:44px;overflow-wrap:anywhere}
+#none{margin:0 0 12px}
 .kind-card{position:relative;border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;display:block;line-height:1.3}
 .kind-card svg{width:28px;height:28px;margin-bottom:8px;color:var(--soft)}
 .kind-card span{display:block;font-weight:400;font-size:14px;color:var(--soft);margin-top:3px}
@@ -198,7 +203,28 @@ h3{font-size:18px}
 </div>
 <form id="form" novalidate>
   <section class="card step">
-    <h2><i>1</i>Which website?</h2>
+    <h2><i></i>What would you like to do?</h2>
+    <fieldset class="grid" aria-label="What would you like to do?">
+      <label class="kind-card"><input class="cover" type="radio" name="action" value="existing"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 22V7a2 2 0 0 1 2-2h6l3 3h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 12.500v7l5.500-3.500z"/></svg>Run existing tests<span>Check that what worked before still works</span></label>
+      <label class="kind-card"><input class="cover" type="radio" name="action" value="new" checked><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3H7a2 2 0 0 0-2 2v18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10z"/><path d="M14 12v8M10 16h8"/></svg>Create new tests<span>Say what to test, and I'll write and run them</span></label>
+    </fieldset>
+  </section>
+  <section class="card step" data-for="existing" hidden>
+    <h2><i></i>Which tests?</h2>
+    <fieldset id="suite" aria-label="Which tests?" aria-describedby="suite-error">
+      <div id="none" hidden><p style="margin:0 0 12px">You have no saved tests yet. Create some, then save them from the results.</p><button type="button" id="create">Create new tests</button></div>
+      <div id="suites"></div>
+      <p class="problem" id="suite-error" hidden></p>
+    </fieldset>
+    <div class="group" id="saved-login" style="margin-top:16px" hidden>
+      <label for="saved-password">Password for these tests</label>
+      <input type="password" id="saved-password" autocomplete="new-password" aria-describedby="saved-password-error saved-hint">
+      <p class="problem" id="saved-password-error" hidden></p>
+      <p class="hint" id="saved-hint">These tests log in. The password is used for this run only and never saved.</p>
+    </div>
+  </section>
+  <section class="card step" data-for="new">
+    <h2><i></i>Which website?</h2>
     <div class="group">
       <label for="url">Website address</label>
       <input type="text" id="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://staging.example.com" aria-describedby="url-error url-hint">
@@ -207,8 +233,8 @@ h3{font-size:18px}
         <button type="button" class="quiet" id="example">Fill in an example</button></p>
     </div>
   </section>
-  <section class="card step">
-    <h2><i>2</i>What should it do?</h2>
+  <section class="card step" data-for="new">
+    <h2><i></i>What should it do?</h2>
     <fieldset class="switch" aria-label="How to write the instruction">
       <label><input class="cover" type="radio" name="mode" value="ai" checked>In my own words</label>
       <label><input class="cover" type="radio" name="mode" value="steps">Exact steps</label>
@@ -230,14 +256,14 @@ h3{font-size:18px}
       <p class="hint" id="login-hint"></p>
     </details>
   </section>
-  <section class="card step">
-    <h2><i>3</i>What to test</h2>
+  <section class="card step" data-for="new">
+    <h2><i></i>What to test</h2>
     <fieldset id="scope" aria-label="What to test" aria-describedby="scope-error">
       <div class="grid">
         <label class="kind-card"><input class="cover" type="checkbox" value="functional" checked><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="22" height="18" rx="4"/><path d="M9 14.5l3.4 3.4 6.8-7.4"/></svg>Functional<span>Features do what they should</span></label>
         <label class="kind-card"><input class="cover" type="checkbox" value="negative" checked><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3l9 3.5v7c0 6-4 9.500-9 11.500-5-2-9-5.500-9-11.500v-7z"/><path d="M11 11l6 6M17 11l-6 6"/></svg>Negative<span>Bad input is turned away</span></label>
         <label class="kind-card"><input class="cover" type="checkbox" value="e2e" checked><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="21" r="3"/><circle cx="22" cy="7" r="3"/><path d="M9 21h9a4 4 0 0 0 0-8h-8a4 4 0 0 1 0-6h9"/></svg>End to end<span>A whole visit, start to finish</span></label>
-        <label class="kind-card"><input class="cover" type="checkbox" value="regression"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 14a9 9 0 1 1-2.800-6.500L23 10"/><path d="M23 4.500V10h-5.500"/></svg>Regression<span>Saved tests still pass. Creates them if there are none</span></label>
+        <label class="kind-card"><input class="cover" type="checkbox" value="regression"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 14a9 9 0 1 1-2.800-6.500L23 10"/><path d="M23 4.500V10h-5.500"/></svg>Regression<span>Saves the tests that pass, to run again later</span></label>
       </div>
       <p class="problem" id="scope-error" hidden></p>
     </fieldset>
@@ -270,7 +296,7 @@ h3{font-size:18px}
     <p class="links" id="report" hidden><a target="_blank" rel="noopener">Open the full report</a><button type="button" class="quiet" id="reuse">Use these settings again</button></p>
     <form id="save" hidden novalidate>
       <h3>Keep these tests</h3>
-      <p class="hint" style="margin:4px 0 12px">Run them again any time by choosing Regression. You'll be told if something that works today stops working.</p>
+      <p class="hint" style="margin:4px 0 12px">Saves a pytest file you can open and change in PyCharm. Run it there or with Run existing tests. You'll be told if something that works today stops working.</p>
       <p class="problem" id="password-warning" style="margin:0 0 12px" hidden>These tests have a password written in them, and saving puts it in a file in the project. To avoid that, take it out of the instruction, put it under Login details and run again.</p>
       <label for="name">Name</label>
       <div class="row" style="margin-top:6px"><input type="text" id="name" placeholder="checkout_tests" autocomplete="off" aria-describedby="name-error"><button>Save tests</button></div>
@@ -298,7 +324,7 @@ const ICON = {passed: "passed", ok: "passed", failed: "failed", error: "error"};
 const when = iso => new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
 const site = url => url === "demo" ? "Practice shop" : url.replace(/^https?:\/\//, "");
 
-const SECRET = "{{env:TESTER_PASSWORD}}";
+const SECRET = "{{env:TESTER_PASSWORD}}", PRACTICE = "SuperSecretPassword!";
 const LOGIN = `log in with username 'tomsmith' and password '${SECRET}'`;
 const EXAMPLE = {
   steps: `Functional: ${LOGIN}, verify 'You logged into a secure area!' is shown
@@ -327,9 +353,11 @@ const HOLDER = {steps: "click 'Contact', verify 'Get in touch' is shown", ai: "C
   claude: "Test the checkout, including an expired discount code."};
 const KIND = {functional: "Functional", negative: "Negative", e2e: "End to end", regression: "Regression"};
 const WORD = {passed: "Passed", failed: "Failed", error: "Couldn't run", running: "Running", waiting: "Waiting", "not run": "Not run"};
-let current = null, shown = null, timer = null, drawn = "", claude = false;
+let suites = [], current = null, shown = null, timer = null, drawn = "", claude = false, wanted = null, first = true;
 
 const mode = () => document.querySelector("[name=mode]:checked").value;
+const action = () => document.querySelector("[name=action]:checked").value;
+const picked = () => document.querySelector("[name=suite]:checked")?.value;
 const boxes = () => [...document.querySelectorAll("#scope input")];
 
 async function call(path, body) {
@@ -350,10 +378,33 @@ function complain(field, message) {
   text.textContent = message;
   text.hidden = !message;
   if (input.matches("input,textarea")) input.setAttribute("aria-invalid", !!message);
-  if (message) (input.matches("fieldset") ? input.querySelector("input") : input).focus();
+  if (message) (input.matches("fieldset") ? input.querySelector("input,button") : input)?.focus();
 }
 
 // -- the form ---------------------------------------------------------------
+
+function setAction(value) {
+  if (value) document.querySelector(`[name=action][value=${value}]`).checked = true;
+  document.querySelectorAll("[data-for]").forEach(s => s.hidden = s.dataset.for !== action());
+  const suite = suites.find(s => s.name === picked()), box = $("saved-password");
+  $("saved-login").hidden = !suite?.needs_password;
+  // Fill in a password only for the site it was typed for.
+  if (suite?.needs_password && !box.value)
+    box.value = suite.url === $("url").value.trim() ? $("password").value : "";
+}
+document.querySelectorAll("[name=action]").forEach(r => r.onchange = () => setAction());
+$("create").onclick = () => { setAction("new"); $("url").focus(); };
+
+function listSuites(found) {
+  const keep = picked() ?? wanted;
+  suites = found;
+  $("none").hidden = suites.length > 0;
+  $("suites").replaceChildren(...suites.map(s => el("label", {className: "kind-card", title: s.titles.join("\n")},
+    el("input", {className: "cover", type: "radio", name: "suite", value: s.name, checked: s.name === keep, onchange() { $("saved-password").value = ""; setAction(); }}),
+    s.name, el("span", {textContent: !s.titles.length ? s.note : `${site(s.url)}, ${s.titles.length} ${s.titles.length === 1 ? "test" : "tests"}` + (s.note ? ". Some can't run here" : "")}))));
+  if (!picked() && suites.length === 1) document.querySelector("[name=suite]").checked = true;
+  setAction();
+}
 
 function setMode() {
   const m = mode(), key = m === "ai" && claude ? "claude" : m;
@@ -394,6 +445,7 @@ for (const [name, text] of STEPS) {
 }
 
 function example() {
+  setAction("new");
   const box = $("instruction");
   if (box.value.trim() && !Object.values(EXAMPLE).includes(box.value)
       && !confirm("Replace what you have written with the example?")) return false;
@@ -401,7 +453,7 @@ function example() {
   $("url").value = "demo";
   box.value = EXAMPLE[mode()];
   $("username").value = "tomsmith";
-  $("password").value = "SuperSecretPassword!";
+  $("password").value = PRACTICE;
   $("login").open = true;
   return true;
 }
@@ -410,11 +462,16 @@ $("try").onclick = () => { if (example()) $("form").requestSubmit(); };
 
 function remember() {
   try {
-    localStorage.form = JSON.stringify({url: $("url").value, asked: $("instruction").value, mode: mode(),
+    localStorage.form = JSON.stringify({action: action(), suite: picked(), url: $("url").value, asked: $("instruction").value, mode: mode(),
       username: $("username").value, scope: boxes().filter(b => b.checked).map(b => b.value)});
   } catch { /* the page works without it */ }
 }
 function restore(form) {
+  wanted = form.suite;
+  const card = [...document.querySelectorAll("[name=suite]")].find(r => r.value === form.suite);
+  if (card) card.checked = true;
+  setAction(form.action || "new");
+  if (action() === "existing" && shown === form) return;  // reusing a run: leave the other form alone
   $("url").value = form.url;
   $("instruction").value = form.asked;
   $("username").value = form.username || "";
@@ -426,13 +483,14 @@ function restore(form) {
 
 $("form").onsubmit = async e => {
   e.preventDefault();
-  ["url", "instruction", "scope", "form", "name"].forEach(f => complain(f, ""));
+  ["url", "instruction", "scope", "form", "name", "suite", "saved-password"].forEach(f => complain(f, ""));
   $("run").disabled = true;
   remember();
   try {
     const {id} = await call("/api/runs", {
       url: $("url").value, instruction: $("instruction").value, mode: mode(),
-      username: $("username").value.trim(), password: $("password").value,
+      username: $("username").value.trim(), action: action(), suite: picked(),
+      password: $(action() === "existing" ? "saved-password" : "password").value,
       scope: boxes().filter(b => b.checked).map(b => b.value), show_browser: $("show").checked});
     $("name").value = "";
     await watch(id);
@@ -460,7 +518,8 @@ $("save").onsubmit = async e => {
 $("reuse").onclick = () => {
   restore(shown);
   scrollTo(0, 0);
-  (shown.username && !$("password").value ? $("password") : $("run")).focus();
+  const password = $(action() === "existing" ? "saved-password" : "password");
+  (password.offsetParent && !password.value ? password : $("run")).focus();
 };
 
 // -- the results ------------------------------------------------------------
@@ -516,10 +575,10 @@ function draw(run) {
   if (!going) { $("stop").disabled = false; $("stop").textContent = "Stop"; }
   if ($("headline").textContent !== text) $("headline").textContent = text;
   $("headline").className = "t-" + tone;
-  $("meta").textContent = `${site(run.url)}, ${when(run.started)}`;
+  $("meta").textContent = `${run.suite ? run.suite + ", " : ""}${site(run.url)}, ${when(run.started)}`;
   const notes = run.notes.map(t => [t, "note"]);
   if (run.message) notes.unshift([run.message, "note alert"]);
-  if (run.saved_as) notes.push([`Saved as ${run.saved_as}. Choose Regression to run these tests again.`, "note"]);
+  if (run.saved_as) notes.push([`Saved as tests/created/test_${run.saved_as}.py. Open it in PyCharm to change the tests. To run them again, use PyCharm or choose Run existing tests.`, "note"]);
   $("notes").replaceChildren(...notes.map(([t, c]) => el("p", {className: c, textContent: t})));
   $("activity").hidden = !run.activity.length || run.cases.length > 0;
   $("log").textContent = run.activity.join("\n");
@@ -577,6 +636,9 @@ async function info() {
   claude = data.claude;
   $("claude").textContent = claude ? "Claude writes the tests" : "Working without Claude";
   setMode();
+  listSuites(data.suites);
+  if (first && !localStorage.form && suites.length) setAction("existing");
+  first = false;
   $("past").hidden = !data.recent.length;
   $("recent").replaceChildren(...data.recent.map(r => {
     const good = r.status === "done" && r.total && r.passed === r.total;

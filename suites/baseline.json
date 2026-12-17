@@ -1,9 +1,14 @@
 {
-  "date": "2026-12-16",
+  "date": "2026-12-17",
   "results": {
     "demo-buy_and_log_out": "passed",
     "demo-quantity_too_high": "passed",
     "demo-valid_login": "passed",
-    "demo-wrong_password": "passed"
+    "demo-wrong_password": "passed",
+    "practice_shop-a_user_logs_in_and_logs_out_again": "passed",
+    "practice_shop-a_valid_user_can_log_in": "passed",
+    "practice_shop-a_wrong_password_is_rejected": "passed",
+    "practice_shop-an_empty_login_is_rejected": "passed",
+    "practice_shop-the_page_opens_and_shows_login_page": "passed"
   }
 }

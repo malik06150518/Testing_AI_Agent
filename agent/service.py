@@ -14,18 +14,20 @@ from playwright.sync_api import sync_playwright
 from pydantic import ValidationError
 
 from agent import llm
+from agent.created import CREATED, Saved, read_tests, test_ids, write_tests
 from agent.demo import demo_server
 from agent.drafter import MADE_UP_PASSWORD, Drafter, DraftError
 from agent.models import ENV, Suite, TestCase
 from agent.planner import AIPlanner, PlanningError, plan_goal
 from agent.report import write_report
 from agent.runner import run_case
-from agent.suites import SUITES, compare, load_baseline, load_suites, update_baseline
+from agent.suites import SUITES, compare, load_baseline, update_baseline
 
 RUNS = Path(__file__).resolve().parent.parent / "reports" / "ui"
 TYPES = ("functional", "negative", "e2e")
 # The password typed on the page lives only here, in memory. Tests refer to it by name.
 PASSWORD = "TESTER_PASSWORD"
+PRACTICE_PASSWORD = "SuperSecretPassword!"  # public: it only opens the practice shop
 LABEL = re.compile(r"(?:[-*]\s+|\d+[.)]\s+)?(?:(functional|negative|e2e|end[- ]to[- ]end)\s*:\s*)?", re.I)
 
 
@@ -132,8 +134,8 @@ def with_login(instruction, username, password):
     return "\n".join([instruction, ". ".join(parts)]) if instruction and parts else instruction
 
 
-def _same_site(a, b):
-    return a.rstrip("/").lower() == b.rstrip("/").lower()
+def _needs_password(suite):
+    return any(PASSWORD in ENV.findall(s.value or "") for c in suite.cases for s in c.steps)
 
 
 def _has_plain_password(case):
@@ -141,21 +143,35 @@ def _has_plain_password(case):
                and re.search("pass", f"{s.target.value} {s.target.name}", re.I) for s in case.steps)
 
 
-def save_tests(folder, run, cases, name, only_passed=False):
-    """Write a run's new tests to a suite, with their results as the baseline. Returns how many."""
+def _test_file(created, name):
+    return created / f"test_{name}.py"
+
+
+def _taken(suites, created, name):
+    return (suites / f"{name}.suite.json").exists() or _test_file(created, name).exists()
+
+
+def save_tests(suites, created, run, cases, name, only_passed=False):
+    """Write a run's new tests to a pytest file, with their results as the baseline. Returns how many."""
     wanted = ("passed",) if only_passed else ("passed", "failed", "error")
     status = {c["id"]: c["status"] for c in run["cases"] if not c["suite"] and c["status"] in wanted}
     ran = [c for c in cases if c.id in status]
     if ran:
-        Suite(name=name, instruction=run["instruction"], base_url=run["url"], cases=ran).save(folder / f"{name}.suite.json")
-        update_baseline({f"{name}-{c.id}": status[c.id] for c in ran}, folder)
+        ids = test_ids(ran)
+        named = [c.model_copy(update={"id": i}) for c, i in zip(ran, ids)]
+        if run["url"] == "demo":  # so that these run in PyCharm without setting anything up
+            named = [c.model_copy(update={"steps": [
+                s.model_copy(update={"value": PRACTICE_PASSWORD}) if s.value == f"{{{{env:{PASSWORD}}}}}" else s
+                for s in c.steps]}) for c in named]
+        write_tests(_test_file(created, name), run["url"], named)
+        update_baseline({f"{name}-{i}": status[c.id] for c, i in zip(ran, ids)}, suites)
     return len(ran)
 
 
-def suggest_name(folder, url):
+def suggest_name(suites, created, url):
     base = re.sub(r"[^a-z0-9]+", "_", url.lower().split("://")[-1]).strip("_")[:36].strip("_") or "site"
     name, number = base, 2
-    while (folder / f"{name}.suite.json").exists():
+    while _taken(suites, created, name):
         name, number = f"{base}_{number}", number + 1
     return name
 
@@ -163,14 +179,16 @@ def suggest_name(folder, url):
 class Run:
     """One press of "Run tests". `state` is what the page shows."""
 
-    def __init__(self, run_id, folder, suites, url, instruction, scope, types, mode, cases, show_browser, notes,
-                 keep, asked, username):
+    def __init__(self, run_id, folder, suites, created, url, instruction, scope, types, mode, cases, show_browser, notes,
+                 keep, asked, username, name, saved):
         self.folder, self.suites, self.cases, self.show_browser = folder, suites, cases, show_browser
+        self.created, self.saved = created, saved  # saved: the existing tests to run, if any
         self.types, self.keep = types, keep  # keep: save the tests for regression afterwards
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.state = {"id": run_id, "started": datetime.now().isoformat(timespec="seconds"), "url": url,
                       "instruction": instruction, "asked": asked, "username": username,
+                      "action": "existing" if name else "new", "suite": name,
                       "scope": scope, "mode": mode, "status": "running",
                       "phase": "Opening the browser", "message": "", "notes": notes, "activity": [],
                       "cases": [], "report": False, "can_save": False, "plain_password": False, "saved_as": None}
@@ -223,18 +241,18 @@ class Run:
                 indent=2, ensure_ascii=False), encoding="utf-8")
 
     def _keep(self):
-        note = "These tests can be saved for regression below."
+        note = "You can save them below."
         if self.state["plain_password"]:
-            note = "The tests were not saved for regression, because they contain a password as plain text. " + note
+            note = "The tests were not saved, because they contain a password as plain text. " + note
         else:
-            name = suggest_name(self.suites, self.state["url"])
-            count = save_tests(self.suites, self.state, self.cases, name, only_passed=True)
+            name = suggest_name(self.suites, self.created, self.state["url"])
+            count = save_tests(self.suites, self.created, self.state, self.cases, name, only_passed=True)
             if count:
                 self.set(saved_as=name)
                 left = len(self.cases) - count
                 note = f"{left} that didn't pass {'was' if left == 1 else 'were'} not saved." if left else ""
             else:
-                note = "Nothing was saved for regression, because no test passed."
+                note = "Nothing was saved, because no test passed."
         if note:
             self.set(notes=[*self.state["notes"], note])
 
@@ -252,10 +270,9 @@ class Run:
             if not self.cases:
                 raise PlanningError("none of the tests it wrote were of the types you ticked")
         work = [(c, c.id, None) for c in self.cases]
-        if "regression" in state["scope"]:
-            work += [(case.model_copy(update={"id": f"{name}-{case.id}"}), f"{name}-{case.id}", name)
-                     for name, suite in load_suites(self.suites) if _same_site(suite.base_url, state["url"])
-                     for case in suite.cases]
+        if name := state["suite"]:
+            work = [(case.model_copy(update={"id": f"{name}-{case.id}"}), f"{name}-{case.id}", name)
+                    for case in self.saved.cases]
         self.set(cases=[{"id": key, "title": c.title, "type": "regression" if suite else c.type,
                          "suite": suite, "status": "waiting", "note": "", "duration": None,
                          "steps": [{"text": describe(s), "status": "waiting", "detail": ""} for s in c.steps],
@@ -289,40 +306,47 @@ class Run:
 
 
 class Service:
-    def __init__(self, runs=RUNS, suites=SUITES):
-        self.folder, self.suites = Path(runs), Path(suites)
+    def __init__(self, runs=RUNS, suites=SUITES, created=CREATED):
+        self.folder, self.suites, self.created = Path(runs), Path(suites), Path(created)
         self.lock = threading.Lock()
         self.current = None
 
     def start(self, form):
         """Check the form and start a run. Returns its id."""
-        url = clean_url(form.get("url"))
-        asked = (form.get("instruction") or "").strip()
         username, password = form.get("username") or "", form.get("password") or ""
         mode = "ai" if form.get("mode") == "ai" else "steps"
-        instruction = with_login(asked, username, password) if mode == "ai" else asked
-        scope = [s for s in (*TYPES, "regression") if s in (form.get("scope") or [])]
-        if not scope:
-            raise FormError("scope", "Tick at least one kind of test.")
-        types, cases, notes = [s for s in scope if s in TYPES], [], []
-        saved = any(_same_site(s.base_url, url) for _, s in load_suites(self.suites))
-        keep = "regression" in scope and not saved
-        if keep:
-            types = types or list(TYPES)
-            notes.append("No tests were saved for this address yet, so new ones were created from your instruction.")
-        elif not types and instruction:
-            notes.append("This ran the tests saved for this address. To create new ones from your instruction, "
-                         "tick Functional, Negative or End to end.")
-        if types:
+        name, suite, asked, instruction, keep, types, cases, notes = None, None, "", "", False, [], [], []
+        if form.get("action") == "existing":
+            name = form.get("suite")
+            suite, note = self._suites().get(name) or Saved(None, "Choose which tests to run.")
+            if not suite:
+                raise FormError("suite", note)
+            if note:
+                notes.append(note)
+            if not password and _needs_password(suite):
+                raise FormError("saved-password", "These tests log in. Enter the password they need.")
+            try:
+                url = clean_url(suite.base_url)
+            except FormError:
+                raise FormError("suite", "These tests don't say which website they are for.") from None
+            scope = ["regression"]
+        else:
+            url = clean_url(form.get("url"))
+            asked = (form.get("instruction") or "").strip()
+            instruction = with_login(asked, username, password) if mode == "ai" else asked
+            scope = [s for s in (*TYPES, "regression") if s in (form.get("scope") or [])]
+            if not scope:
+                raise FormError("scope", "Tick at least one kind of test.")
             if not instruction:
-                raise FormError("instruction", "Say what to test. No tests are saved for this address yet." if keep
-                                else "Say what to test, or tick only Regression to rerun saved tests.")
+                raise FormError("instruction", "Say what to test.")
+            keep = "regression" in scope
+            types = [s for s in scope if s in TYPES] or list(TYPES)
             if mode == "steps":
                 cases, left_out = read_lines(instruction, types)
                 if left_out:
                     notes.append(f"{left_out} {'test was' if left_out == 1 else 'tests were'} left out because "
                                  f"{'its type is' if left_out == 1 else 'their types are'} not ticked.")
-                if not cases and (keep or "regression" not in scope):
+                if not cases:
                     raise FormError("scope", "None of your tests are of the types you ticked.")
         with self.lock:
             if self.current and self.current.state["status"] == "running":
@@ -335,10 +359,27 @@ class Service:
             os.environ.pop(PASSWORD, None)
             if password:
                 os.environ[PASSWORD] = password
-            self.current = Run(run_id, self.folder / run_id, self.suites, url, instruction, scope, types, mode,
-                               cases, bool(form.get("show_browser")), notes, keep, asked, username)
+            self.current = Run(run_id, self.folder / run_id, self.suites, self.created, url, instruction, scope, types, mode,
+                               cases, bool(form.get("show_browser")), notes, keep, asked, username, name, suite)
             threading.Thread(target=self.current.execute, daemon=True).start()
             return run_id
+
+    def _suites(self):
+        """Saved tests by name: the files in tests/created and the suites made with main.py."""
+        found = {path.stem.removeprefix("test_"): read_tests(path) for path in sorted(self.created.glob("test_*.py"))}
+        for path in sorted(self.suites.glob("*.suite.json")):
+            try:
+                saved = Saved(Suite.load(path))
+            except (OSError, ValueError):
+                saved = Saved(None, f"{path.name} can't be read.")
+            found.setdefault(path.name.removesuffix(".suite.json"), saved)
+        return found
+
+    def saved_tests(self):
+        return [{"name": name, "url": suite.base_url if suite else "", "note": note,
+                 "titles": [c.title for c in suite.cases] if suite else [],
+                 "needs_password": bool(suite) and _needs_password(suite)}
+                for name, (suite, note) in self._suites().items()]
 
     def view(self, run_id):
         if self.current and self.current.state["id"] == run_id:
@@ -375,12 +416,14 @@ class Service:
             raise FormError("name", "This run has no new tests to save.")
         if not re.fullmatch(r"[a-z0-9_]{1,40}", name or ""):
             raise FormError("name", "Use only lower-case letters, digits and _ (40 at most).")
-        path = self.suites / f"{name}.suite.json"
-        if path.exists():
-            raise FormError("name", f"There is already a suite called {name}. Choose another name.")
-        save_tests(self.suites, run, [TestCase.model_validate(c) for c in run["new_cases"]], name)
+        if _taken(self.suites, self.created, name):
+            raise FormError("name", f"There are already tests called {name}. Choose another name.")
+        try:
+            save_tests(self.suites, self.created, run, [TestCase.model_validate(c) for c in run["new_cases"]], name)
+        except ValueError as e:
+            raise FormError("name", f"These tests can't be saved: {e}") from None
         run["saved_as"] = name
         (self.folder / run_id / "run.json").write_text(json.dumps(run, indent=2, ensure_ascii=False), encoding="utf-8")
         if self.current and self.current.state["id"] == run_id:
             self.current.set(saved_as=name)
-        return path.name
+        return _test_file(self.created, name).name

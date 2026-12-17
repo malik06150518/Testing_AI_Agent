@@ -13,7 +13,7 @@ from agent.browser import BrowserSession, StepError
 from agent.models import Step, Suite, Target, TestCase
 from agent.runner import run_case
 
-Q = r"""(?:'([^']*)'|"([^"]*)")"""
+Q = r"""(?:'([^']*)'|"([^"]*)"|`([^`]*)`)"""
 
 
 def _auto(value):
@@ -22,6 +22,33 @@ def _auto(value):
 
 def _login(part):
     return Target(by="login", value=part)
+
+
+LOGIN_PARTS = {"username": "the username field", "password": "the password field", "submit": "the login button"}
+# How to name an element that is found in one particular way. {} is the quoted text.
+PLACES = {"auto": "the element {}", "label": "the field labelled {}", "placeholder": "the field with placeholder {}",
+          "text": "the text {}", "testid": "the element with test id {}", "css": "the element matching {}"}
+PLACE = "(?:" + "|".join([*LOGIN_PARTS.values(), *(p.format(Q) for p in PLACES.values()),
+                          rf"the (?P<role>[a-z]+)(?: named {Q})?"]) + ")"
+PAGE = Target(by="css", value="body")
+
+
+def _place(text):
+    """Read what PLACE matched."""
+    text = text.strip()
+    for part, words in LOGIN_PARTS.items():
+        if text.lower() == words:
+            return _login(part)
+    for by, words in PLACES.items():
+        if match := re.fullmatch(words.format(Q), text, re.I):
+            return Target(by=by, value=_quoted(match.groups())[0])
+    role, _, name = text.removeprefix("the ").partition(" named ")
+    return Target(by="role", value=role.lower(), name=name[1:-1] if name else None)
+
+
+def _quoted(groups):
+    """The text inside each pair of quotes, whichever kind of quote was used."""
+    return [next((g for g in groups[i:i + 3] if g is not None), None) for i in range(0, len(groups), 3)]
 
 
 VERIFY = r"(?:verify|check|confirm|assert)(?: that)?"
@@ -38,16 +65,71 @@ PHRASES = [
     (rf"select {Q} (?:from|in) the {Q} (?:field|list)", lambda v, f: [
         Step(action="select", target=_auto(f), value=v)]),
     (rf"(?:go to|open) {Q}", lambda u: [Step(action="goto", value=u)]),
-    (rf"press {Q}", lambda k: [Step(action="press", value=k)]),
+    (rf"press {Q}(?! in the )", lambda k: [Step(action="press", value=k)]),
     (rf"click(?: on)? {Q}", lambda n: [Step(action="click", target=_auto(n))]),
     (rf"{VERIFY} {Q} is not shown", lambda t: [Step(action="expect_no_text", value=t)]),
     (rf"{VERIFY} {Q} is shown", lambda t: [Step(action="expect_text", value=t)]),
     (rf"{VERIFY} the url contains {Q}", lambda t: [Step(action="expect_url", value=t)]),
+    (rf"{VERIFY} the page has content", lambda: [Step(action="expect_visible", target=PAGE)]),
 ]
+# The same for an element named as in PLACES: (phrase, action). {} is the element and Q the value.
+PLACE_PHRASES = [
+    (rf"(?:type|enter) {Q} (?:into|in) {{}}", "fill"), (rf"select {Q} (?:from|in) {{}}", "select"),
+    (rf"press {Q} in {{}}", "press"), (r"click(?: on)? {}", "click"), (r"tick {}", "check"),
+    (rf"{VERIFY} {{}} contains {Q}", "expect_value"), (rf"{VERIFY} {{}} is there", "expect_visible"),
+    (rf"{VERIFY} {{}} is gone", "expect_gone")]
 
 
-def plan_goal(goal):
-    """Parse a plain-English goal. Anything not understood is an error, because silently
+def _place_step(goal, position):
+    """-> (step, end) if an element phrase starts here, else None."""
+    for pattern, action in PLACE_PHRASES:
+        # Names inside PLACE would clash with nothing else here, so it can be used as it is.
+        match = re.compile(pattern.replace("{}", f"(?P<place>{PLACE})"), re.I).match(goal, position)
+        if match:
+            value = None
+            if Q in pattern:
+                before = pattern.index(Q) < pattern.index("{}")
+                value = _quoted(match.groups()[:3] if before else match.groups()[-3:])[0]
+            return Step(action=action, target=_place(match["place"]), value=value), match.end()
+    return None
+
+
+def phrase(step):
+    """The words that parse_steps turns back into exactly this step."""
+    t = step.target
+    if t is None:
+        place = ""
+    elif t.by == "login":
+        place = LOGIN_PARTS[t.value]
+    elif t.by == "role":
+        place = f"the {t.value}" + (f" named {_quote(t.name)}" if t.name else "")
+    else:
+        place = PLACES[t.by].format(_quote(t.value))
+    value = "" if step.value is None else _quote(step.value)
+    text = {"goto": f"open {value}", "fill": f"type {value} into {place}", "select": f"select {value} from {place}",
+            "press": f"press {value}" + (f" in {place}" if t else ""), "click": f"click {place}",
+            "check": f"tick {place}", "expect_text": f"verify {value} is shown",
+            "expect_no_text": f"verify {value} is not shown", "expect_url": f"verify the url contains {value}",
+            "expect_visible": "verify the page has content" if t == PAGE else f"verify {place} is there",
+            "expect_gone": f"verify {place} is gone", "expect_value": f"verify {place} contains {value}"}[step.action]
+    if t and t.by == "auto" and step.action in ("click", "fill", "select"):
+        name = _quote(t.value)
+        text = {"click": f"click {name}", "fill": f"type {value} into the {name} field",
+                "select": f"select {value} from the {name} list"}[step.action]
+    if parse_steps(text) != [step]:
+        raise ValueError(f"this step can't be written as a phrase: {step}")
+    return text
+
+
+def _quote(text):
+    for mark in "'\"`":
+        if mark not in text:
+            return f"{mark}{text}{mark}"
+    raise ValueError(f"this text contains every kind of quote: {text}")
+
+
+def parse_steps(goal):
+    """Plain English -> steps. Anything not understood is an error, because silently
     skipping part of a goal would let the test pass without doing what it says."""
     steps, position = [], 0
     while True:
@@ -58,14 +140,20 @@ def plan_goal(goal):
         for pattern, build in PHRASES:
             match = re.compile(pattern, re.I).match(goal, position)
             if match:
-                groups = match.groups()
-                values = [a if a is not None else b for a, b in zip(groups[::2], groups[1::2])]
-                steps += build(*values)
+                steps += build(*_quoted(match.groups()))
                 position = match.end()
                 break
         else:
-            raise ValueError(f"I don't understand this part of the goal: {goal[position:]!r}")
-    return TestCase(id="goal", title=goal, type="functional", steps=steps)
+            found = _place_step(goal, position)
+            if not found:
+                raise ValueError(f"I don't understand this part of the goal: {goal[position:]!r}")
+            steps.append(found[0])
+            position = found[1]
+    return steps
+
+
+def plan_goal(goal):
+    return TestCase(id="goal", title=goal, type="functional", steps=parse_steps(goal))
 
 
 # -- AI planner ----------------------------------------------------------------
