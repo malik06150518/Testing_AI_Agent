@@ -37,6 +37,8 @@ RISKY = r"log ?out|sign ?out|log ?off|delete|remove|cancel|unsubscribe|buy|pay|c
 MESSAGE = r"invalid|incorrect|wrong|error|required|fail|not match|try again|denied|unknown|not found|enter|must|empty"
 LOGOUT = r"^(log|sign) ?(out|off)"
 
+MADE_UP_PASSWORD = "wrong-password-1"  # used to check that a wrong password is refused
+
 
 class DraftError(Exception):
     pass
@@ -305,10 +307,10 @@ class Drafter:
         if user and password:
             welcome = self._valid_login(user, password, start)
         elif {"functional", "e2e"} & set(self.types):
-            self.notes.append("To test a successful login, give the details in the instruction, such as: "
-                              "the username is 'anna' and the password is '{{env:MY_PASSWORD}}'.")
+            self.notes.append("To test a successful login, give the username and password in the instruction, or under "
+                              "Login details on the page.")
         if "negative" in self.types:
-            self._refused("A wrong password is rejected", user or "agent_test_user", wrong or "wrong-password-1", start, welcome)
+            self._refused("A wrong password is rejected", user or "agent_test_user", wrong or MADE_UP_PASSWORD, start, welcome)
             self._refused("An empty login is rejected", "", "", start, welcome)
 
     @staticmethod

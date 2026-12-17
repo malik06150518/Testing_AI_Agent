@@ -1,5 +1,6 @@
 """What the tester's page can do: check the form, run the tests in the background, save them."""
 import json
+import os
 import re
 import threading
 import time
@@ -14,7 +15,7 @@ from pydantic import ValidationError
 
 from agent import llm
 from agent.demo import demo_server
-from agent.drafter import Drafter, DraftError
+from agent.drafter import MADE_UP_PASSWORD, Drafter, DraftError
 from agent.models import ENV, Suite, TestCase
 from agent.planner import AIPlanner, PlanningError, plan_goal
 from agent.report import write_report
@@ -23,6 +24,8 @@ from agent.suites import SUITES, compare, load_baseline, load_suites, update_bas
 
 RUNS = Path(__file__).resolve().parent.parent / "reports" / "ui"
 TYPES = ("functional", "negative", "e2e")
+# The password typed on the page lives only here, in memory. Tests refer to it by name.
+PASSWORD = "TESTER_PASSWORD"
 LABEL = re.compile(r"(?:[-*]\s+|\d+[.)]\s+)?(?:(functional|negative|e2e|end[- ]to[- ]end)\s*:\s*)?", re.I)
 
 
@@ -101,6 +104,10 @@ TARGETS = {"username": "the username field", "password": "the password field", "
 def describe(step):
     """A step in words a tester would use."""
     t, v = step.target, step.value
+    if v == f"{{{{env:{PASSWORD}}}}}" and step.action == "fill":
+        return "Type your password into the password field"
+    if v == "" and step.action == "fill" and t and t.by == "login":
+        return f"Leave {TARGETS[t.value]} empty"
     where = "" if not t else TARGETS[t.value] if t.by == "login" else f"'{t.name or t.value}'"
     if t and not t.name and (t.value == "searchbox" or t.by == "css" and re.search("search|name=q", t.value)):
         where = "the search box"
@@ -114,12 +121,23 @@ def describe(step):
             "expect_value": f"Check that {where} contains '{v}'"}[step.action]
 
 
+def with_login(instruction, username, password):
+    """Add the details from the login fields, with the password as a placeholder."""
+    parts = []
+    if username:
+        quote = '"' if "'" in username else "'"
+        parts.append(f"The username is {quote}{username}{quote}")
+    if password:
+        parts.append(f"The password is '{{{{env:{PASSWORD}}}}}'")
+    return "\n".join([instruction, ". ".join(parts)]) if instruction and parts else instruction
+
+
 def _same_site(a, b):
     return a.rstrip("/").lower() == b.rstrip("/").lower()
 
 
 def _has_plain_password(case):
-    return any(s.action == "fill" and s.value and not ENV.search(s.value)
+    return any(s.action == "fill" and s.value not in ("", None, MADE_UP_PASSWORD) and not ENV.search(s.value)
                and re.search("pass", f"{s.target.value} {s.target.name}", re.I) for s in case.steps)
 
 
@@ -146,13 +164,14 @@ class Run:
     """One press of "Run tests". `state` is what the page shows."""
 
     def __init__(self, run_id, folder, suites, url, instruction, scope, types, mode, cases, show_browser, notes,
-                 keep):
+                 keep, asked, username):
         self.folder, self.suites, self.cases, self.show_browser = folder, suites, cases, show_browser
         self.types, self.keep = types, keep  # keep: save the tests for regression afterwards
         self.stop = threading.Event()
         self.lock = threading.Lock()
         self.state = {"id": run_id, "started": datetime.now().isoformat(timespec="seconds"), "url": url,
-                      "instruction": instruction, "scope": scope, "mode": mode, "status": "running",
+                      "instruction": instruction, "asked": asked, "username": username,
+                      "scope": scope, "mode": mode, "status": "running",
                       "phase": "Opening the browser", "message": "", "notes": notes, "activity": [],
                       "cases": [], "report": False, "can_save": False, "plain_password": False, "saved_as": None}
 
@@ -259,7 +278,9 @@ class Run:
                 if result.steps and result.steps[0].step.startswith("open "):  # the start page didn't load
                     shown["steps"].insert(0, {"text": "Open the site", "status": "", "detail": ""})
                 for step, outcome in zip(shown["steps"], result.steps):
-                    step.update(status="ok" if outcome.ok else result.status, detail=outcome.detail)
+                    missing = f"{PASSWORD} is not set" in outcome.detail
+                    detail = "enter the password under Login details and run again" if missing else outcome.detail
+                    step.update(status="ok" if outcome.ok else result.status, detail=detail)
                 for step in shown["steps"][len(result.steps):]:
                     step["status"] = "not run"
                 self.state["report"] = True
@@ -276,9 +297,11 @@ class Service:
     def start(self, form):
         """Check the form and start a run. Returns its id."""
         url = clean_url(form.get("url"))
-        instruction = (form.get("instruction") or "").strip()
-        scope = [s for s in (*TYPES, "regression") if s in (form.get("scope") or [])]
+        asked = (form.get("instruction") or "").strip()
+        username, password = form.get("username") or "", form.get("password") or ""
         mode = "ai" if form.get("mode") == "ai" else "steps"
+        instruction = with_login(asked, username, password) if mode == "ai" else asked
+        scope = [s for s in (*TYPES, "regression") if s in (form.get("scope") or [])]
         if not scope:
             raise FormError("scope", "Tick at least one kind of test.")
         types, cases, notes = [s for s in scope if s in TYPES], [], []
@@ -308,8 +331,12 @@ class Service:
             while (self.folder / run_id).exists() or (self.current and self.current.state["id"] == run_id):
                 time.sleep(.2)
                 run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+            # Replaced for every run, so one site never gets the password of another.
+            os.environ.pop(PASSWORD, None)
+            if password:
+                os.environ[PASSWORD] = password
             self.current = Run(run_id, self.folder / run_id, self.suites, url, instruction, scope, types, mode,
-                               cases, bool(form.get("show_browser")), notes, keep)
+                               cases, bool(form.get("show_browser")), notes, keep, asked, username)
             threading.Thread(target=self.current.execute, daemon=True).start()
             return run_id
 
