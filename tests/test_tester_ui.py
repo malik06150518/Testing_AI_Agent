@@ -22,6 +22,13 @@ WRONG = "log in with username 'tomsmith' and password 'wrong', verify 'Your pass
 
 
 LOGIN = ("Test login, including a wrong password. The username is tomsmith and the password is SuperSecretPassword!")
+SECRET = "SuperSecretPassword!"
+
+
+@pytest.fixture(autouse=True)
+def clean_password(monkeypatch):
+    monkeypatch.setenv("TESTER_PASSWORD", "x")  # so that it is removed again afterwards
+    monkeypatch.delenv("TESTER_PASSWORD")
 
 
 @pytest.fixture
@@ -158,6 +165,52 @@ def test_tests_are_created_and_kept_when_only_regression_is_ticked(ui, page, no_
     run(page)  # the same form again now replays them
     expect(page.get_by_text("Regression, ")).to_have_count(4, timeout=60_000)
     finish(page, "All 4 tests passed")
+
+
+def test_typed_password_is_used_but_never_stored(ui, page, no_claude):
+    with demo_server(bug="") as site:
+        page.goto(ui.url)
+        page.get_by_label("Website address").fill(site)
+        page.get_by_role("button", name="Login", exact=True).click()
+        page.keyboard.type("tomsmith")
+        page.get_by_label("Password").fill(SECRET)
+        page.get_by_label("Regression").check()
+        run(page)
+        finish(page, "All 4 tests passed")
+        expect(page.get_by_text("Saved as ")).to_be_visible()
+        assert SECRET not in page.evaluate("JSON.stringify(localStorage)")
+        for folder in (ui.service.folder, ui.service.suites):
+            for file in filter(lambda f: f.is_file(), folder.rglob("*")):
+                assert SECRET.encode() not in file.read_bytes(), file
+
+        page.reload()  # the form comes back, without the password
+        expect(page.get_by_label("Username")).to_have_value("tomsmith")
+        for kind in ("Functional", "Negative", "End to end"):
+            page.get_by_label(kind).uncheck()
+        run(page)
+        finish(page, "2 of 4 passed")
+        expect(page.get_by_text("enter the password under Login details").first).to_be_visible()
+
+
+def test_page_keeps_up_when_a_test_stops_halfway(ui, page, no_claude, monkeypatch):
+    monkeypatch.setenv("DEMO_BUG", "login")
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(ui.url)
+    page.get_by_role("button", name="Try it on the practice shop").click()
+    finish(page, "4 of 5 passed")
+    expect(page.get_by_text("(not run)").first).to_be_visible()
+    assert not errors
+
+
+def test_settings_of_a_run_can_be_used_again(ui, page, no_claude):
+    page.goto(ui.url)
+    page.get_by_role("button", name="Try it on the practice shop").click()
+    finish(page, "All 5 tests passed")
+    page.get_by_label("Instruction", exact=True).fill("something else")
+    page.get_by_role("button", name="Use these settings again").click()
+    expect(page.get_by_label("Instruction", exact=True)).to_have_value(
+        "Check that the page opens. Test login, including a wrong password.")
 
 
 def test_instruction_without_a_known_topic_is_explained(ui, page, no_claude):

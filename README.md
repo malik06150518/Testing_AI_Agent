@@ -37,8 +37,9 @@ Results appear as each test finishes, with steps, screenshots and a link to the 
 tests** keeps them in `suites/` with their current results as the baseline; ticking Regression runs
 the saved tests for that address again. If there are none, it creates them from the instruction and
 saves those that pass. Runs are kept in `reports/ui/`, including the instruction as
-typed, so write real passwords as `{{env:NAME}}` and set them in the run configuration. Keep a
-configuration that holds passwords out of Git.
+typed, so put passwords under **Login details** instead. That password is kept in memory only, for one
+run, and tests refer to it as `{{env:TESTER_PASSWORD}}`. For other secrets write `{{env:NAME}}` and set
+them in the run configuration, and keep that configuration out of Git.
 
 The page only works on the computer running it, has no login, and does one run at a time.
 
