@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>AI testing agent</title>
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#fff,#10191b);--side:light-dark(#e3f1ef,#16272a);--ink:light-dark(#142023,#e6efef);
+  --soft:light-dark(#4a5c60,#a3b6b8);--line:light-dark(#b9cfcd,#33494c);--field:light-dark(#fff,#0c1415);
+  --brand:light-dark(#0b5a61,#0b4a50);--accent:light-dark(#0b5a61,#7fd0d3);--on:light-dark(#fff,#08191b);
+  --good:light-dark(#12713a,#6fd596);--bad:light-dark(#b3261e,#ff9a90);--warn:light-dark(#805300,#f0bf62)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+[hidden]{display:none!important}
+header{background:var(--brand);color:#fff;padding:14px max(3vw,16px);display:flex;flex-wrap:wrap;gap:4px 20px;align-items:baseline;justify-content:space-between}
+h1{font-size:21px;font-weight:650;margin:0}
+header p{margin:0;font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,27rem) minmax(0,1fr);min-height:calc(100vh - 58px)}
+#form{background:var(--side);padding:24px max(1.5vw,16px) 40px max(3vw,16px)}
+#out{padding:24px max(3vw,16px) 48px max(2.5vw,16px)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#form,#out{padding-inline:16px}}
+
+label,legend{font-weight:600}
+fieldset{border:0;padding:0;margin:0 0 20px}
+legend{padding:0;margin-bottom:6px}
+.group{margin-bottom:20px}
+.group>label{display:block;margin-bottom:6px}
+input[type=text],textarea{width:100%;font:inherit;color:inherit;background:var(--field);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+textarea{min-height:11rem;resize:vertical;line-height:1.45}
+[aria-invalid=true]{border:2px solid var(--bad)!important}
+.problem{color:var(--bad);font-weight:600;font-size:15px;margin:6px 0 0;white-space:pre-line;overflow-wrap:anywhere}
+.hint{color:var(--soft);font-size:14px;margin:6px 0 0}
+.option{display:grid;grid-template-columns:auto 1fr;gap:0 10px;padding:6px 0;font-weight:600;cursor:pointer}
+.option input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--accent)}
+.option span{grid-column:2;font-weight:400;font-size:14px;color:var(--soft)}
+.option:has(:disabled){cursor:default;opacity:.75}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:6px;border:1px solid var(--accent);background:transparent;color:var(--accent);cursor:pointer}
+button.main{background:var(--accent);color:var(--on)}
+button:disabled{opacity:.55;cursor:default}
+.hint button{border:0;padding:0;min-height:0;text-decoration:underline;font-size:14px}
+:focus-visible{outline:3px solid light-dark(#e08a00,#ffc14d);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips button{min-height:36px;padding:4px 10px;font-size:14px;font-weight:500;border-color:var(--line);background:var(--field)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+
+h2{font-size:clamp(26px,3.4vw,38px);line-height:1.1;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:17px;margin:32px 0 8px}
+.meta{color:var(--soft);margin:0 0 14px;overflow-wrap:anywhere}
+.t-passed,.t-ok{color:var(--good)}
+.t-failed{color:var(--bad)}
+.t-error,.t-stopped{color:var(--warn)}
+#bar{display:flex;gap:3px;height:12px;margin:0 0 14px}
+#bar i{flex:1;background:var(--line);border-radius:2px}
+#bar .passed{background:var(--good)}
+#bar .failed{background:var(--bad)}
+#bar .error{background:var(--warn)}
+#bar .running{background:var(--accent)}
+.note{background:var(--side);border-radius:6px;padding:10px 14px;margin:0 0 10px;overflow-wrap:anywhere}
+.case{border-top:1px solid var(--line)}
+.case:last-child{border-bottom:1px solid var(--line)}
+.case>summary{display:grid;grid-template-columns:5.5rem minmax(0,1fr) auto;gap:2px 12px;padding:12px 4px;cursor:pointer;list-style:none}
+.case>summary::-webkit-details-marker{display:none}
+.case>summary b{white-space:nowrap}
+.title{overflow-wrap:anywhere}
+.kind{color:var(--soft);font-size:14px;white-space:nowrap}
+.why{grid-column:2/-1;font-size:15px;overflow-wrap:anywhere}
+@media(max-width:520px){
+  .case>summary{grid-template-columns:minmax(0,1fr) auto}
+  .title,.why{grid-column:1/-1}
+  .title{order:1}.why{order:2}
+}
+.body{padding:0 4px 18px}
+ol{list-style:none;padding:0;margin:0 0 12px}
+li.step{display:grid;grid-template-columns:4.6rem minmax(0,1fr);gap:10px;padding:3px 0;overflow-wrap:anywhere}
+.step small{font-size:14px;font-weight:600}
+.idle{color:var(--soft)}
+img{max-width:100%;border:1px solid var(--line);border-radius:4px;display:block}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:var(--side);padding:12px;border-radius:6px;max-height:22rem;overflow:auto}
+a{color:var(--accent)}
+#recent{list-style:none;padding:0;margin:0}
+#recent button{width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;display:flex;flex-wrap:wrap;gap:2px 14px;font-weight:400;color:inherit;padding:10px 4px}
+#recent b{min-width:8.5rem}
+#recent span{overflow-wrap:anywhere}
+#save{background:var(--side);border-radius:8px;padding:16px;margin-top:24px}
+#save h3{margin-top:0}
+#save input{max-width:18rem}
+</style>
+</head>
+<body>
+<header><h1>AI testing agent</h1><p id="claude"></p></header>
+<main>
+<form id="form" novalidate>
+  <div class="group">
+    <label for="url">Website address</label>
+    <input type="text" id="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://staging.example.com" aria-describedby="url-error url-hint">
+    <p class="problem" id="url-error" hidden></p>
+    <p class="hint" id="url-hint">Use a site you're allowed to test: the agent really clicks and submits.
+      <button type="button" id="example">Fill in an example</button></p>
+  </div>
+  <fieldset>
+    <legend>How will you write the instruction?</legend>
+    <label class="option"><input type="radio" name="mode" value="ai" checked>In my own words<span id="ai-hint">The agent looks at the site and creates the tests.</span></label>
+    <label class="option"><input type="radio" name="mode" value="steps">Exact steps<span>You write each test as one line of set phrases.</span></label>
+  </fieldset>
+  <div class="group">
+    <label for="instruction">Instruction</label>
+    <textarea id="instruction" spellcheck="false" aria-describedby="instruction-error instruction-hint"></textarea>
+    <p class="problem" id="instruction-error" hidden></p>
+    <div class="chips" id="chips" role="group" aria-label="Add a step"></div>
+    <p class="hint" id="instruction-hint"></p>
+  </div>
+  <fieldset id="scope" aria-describedby="scope-error">
+    <legend>What to test</legend>
+    <label class="option"><input type="checkbox" value="functional" checked>Functional<span>A feature does what it should.</span></label>
+    <label class="option"><input type="checkbox" value="negative" checked>Negative<span>Bad input is rejected.</span></label>
+    <label class="option"><input type="checkbox" value="e2e" checked>End to end<span>A whole journey works from start to finish.</span></label>
+    <label class="option"><input type="checkbox" value="regression">Regression<span>Reruns the tests saved for this address. If there are none, creates and saves them.</span></label>
+    <p class="problem" id="scope-error" hidden></p>
+  </fieldset>
+  <label class="option" style="margin-bottom:16px"><input type="checkbox" id="show">Show the browser<span>Watch the agent work, at a slower pace.</span></label>
+  <div class="row"><button class="main" id="run">Run tests</button><button type="button" id="stop" hidden>Stop</button></div>
+  <p class="problem" id="form-error" role="alert" hidden></p>
+</form>
+<section id="out" aria-label="Results">
+  <div id="empty">
+    <h2>No tests run yet</h2>
+    <p class="meta">Give the website address, the instruction and what to test, then press Run tests. Results appear here as each test finishes.</p>
+  </div>
+  <div id="result" hidden>
+    <h2 id="headline" role="status"></h2>
+    <p class="meta" id="meta"></p>
+    <div id="bar" aria-hidden="true"></div>
+    <div id="notes"></div>
+    <div id="activity" hidden><h3>What the agent is doing</h3><pre id="log"></pre></div>
+    <div id="cases"></div>
+    <p id="report" hidden><a target="_blank" rel="noopener">Open the full report</a></p>
+    <form id="save" hidden novalidate>
+      <h3>Keep these tests</h3>
+      <p class="hint" style="margin:0 0 10px">Saved tests run again when you tick Regression, and these results become the ones to compare with.</p>
+      <p class="problem" id="password-warning" style="margin-bottom:10px" hidden>These tests contain a password as plain text, and saving writes it to a file in the project. For a real password, write {{env:MY_PASSWORD}} in the instruction and set MY_PASSWORD in PyCharm's run configuration.</p>
+      <label for="name">Name</label>
+      <div class="row" style="margin-top:6px"><input type="text" id="name" placeholder="checkout_tests" autocomplete="off" aria-describedby="name-error"><button>Save tests</button></div>
+      <p class="problem" id="name-error" hidden></p>
+    </form>
+  </div>
+  <div id="past" hidden><h3>Recent runs</h3><ul id="recent"></ul></div>
+</section>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+const when = iso => new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+const site = url => url === "demo" ? "Demo shop" : url;
+
+const LOGIN = "log in with username 'tomsmith' and password 'SuperSecretPassword!'";
+const EXAMPLE = {
+  steps: `Functional: ${LOGIN}, verify 'You logged into a secure area!' is shown
+Negative: log in with username 'tomsmith' and password 'wrong', verify 'Your password is invalid!' is shown, verify 'Secure area' is not shown
+E2E: ${LOGIN}, type '2' into the 'Quantity' field, click 'Add to cart', verify 'Total: $20' is shown, click 'Logout', verify 'Login page' is shown`,
+  ai: "Test that the page opens and that login works, including a wrong password. The username is tomsmith and the password is SuperSecretPassword!"};
+const STEPS = [
+  ["Log in", "log in with username 'NAME' and password 'PASSWORD'"],
+  ["Type", "type 'TEXT' into the 'FIELD' field"],
+  ["Click", "click 'BUTTON'"],
+  ["Select", "select 'OPTION' from the 'LIST' list"],
+  ["Open a page", "open '/PATH'"],
+  ["Check text is shown", "verify 'TEXT' is shown"],
+  ["Check text is not shown", "verify 'TEXT' is not shown"],
+  ["Check the address", "verify the url contains 'TEXT'"]];
+const HINT = {
+  steps: "Put one test on each line and end it with a check. Start a line with Negative: or E2E: to set its type; otherwise it counts as Functional. Use the words you see on the page.",
+  claude: "Say what to test and what should happen. This is sent to Claude, so write real passwords as {{env:MY_PASSWORD}}.",
+  ai: "Say what to test: opening the page, its links, a search or logging in. Include what's needed, such as: search for 'shoes', or the username is 'anna' and the password is 'x'. Other features need Exact steps, or Claude."};
+const KIND = {functional: "Functional", negative: "Negative", e2e: "End to end", regression: "Regression"};
+const WORD = {passed: "Passed", failed: "Failed", error: "Error", running: "Running", waiting: "Waiting", "not run": "Not run", ok: "Done"};
+let current = null, timer = null, drawn = "", claude = false;
+
+const mode = () => document.querySelector("[name=mode]:checked").value;
+
+async function call(path, body) {
+  let response, data;
+  try {
+    response = await fetch(path, body
+      ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+    data = await response.json();
+  } catch {
+    throw {message: "Can't reach the agent. Check that Tester UI is still running in PyCharm."};
+  }
+  if (!response.ok) throw data;
+  return data;
+}
+
+function complain(field, message) {
+  const text = $(field + "-error"), input = $(field);
+  text.textContent = message;
+  text.hidden = !message;
+  if (input.matches("input,textarea")) input.setAttribute("aria-invalid", !!message);
+  if (message) (input.matches("fieldset") ? input.querySelector("input") : input).focus();
+}
+
+// -- the form ---------------------------------------------------------------
+
+function setMode() {
+  $("instruction-hint").textContent = HINT[mode() === "ai" && claude ? "claude" : mode()];
+  $("chips").hidden = mode() === "ai";
+}
+document.querySelectorAll("[name=mode]").forEach(r => r.onchange = setMode);
+
+for (const [name, text] of STEPS) {
+  $("chips").append(el("button", {type: "button", textContent: name, onclick() {
+    const box = $("instruction"), at = box.selectionEnd;
+    const line = box.value.slice(0, at).split("\n").pop();
+    const join = !line.trim() || /[:,]\s+$/.test(line) ? "" : /[:,]$/.test(line) ? " " : ", ";
+    box.setRangeText(join + text, at, at, "end");
+    // Select the first blank, so typing replaces it.
+    const blank = text.indexOf("'") + 1 + (text.includes("'/") ? 1 : 0), from = at + join.length;
+    box.focus();
+    box.setSelectionRange(from + blank, from + text.indexOf("'", blank));
+  }}));
+}
+
+$("example").onclick = () => {
+  const box = $("instruction");
+  if (box.value.trim() && !Object.values(EXAMPLE).includes(box.value)
+      && !confirm("Replace what you have written with the example?")) return;
+  ["url", "instruction"].forEach(f => complain(f, ""));
+  $("url").value = "demo";
+  box.value = EXAMPLE[mode()];
+};
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  ["url", "instruction", "scope", "form", "name"].forEach(f => complain(f, ""));
+  $("run").disabled = true;
+  try {
+    const {id} = await call("/api/runs", {
+      url: $("url").value, instruction: $("instruction").value, mode: mode(),
+      scope: [...document.querySelectorAll("#scope input:checked")].map(i => i.value),
+      show_browser: $("show").checked});
+    $("name").value = "";
+    await watch(id);
+    if (matchMedia("(max-width:860px)").matches) $("out").scrollIntoView();
+  } catch (x) {
+    complain(x.field || "form", x.message);
+    $("run").disabled = false;
+  }
+};
+
+$("stop").onclick = async () => {
+  $("stop").disabled = true;
+  $("stop").textContent = "Stopping after this test";
+  try { await call(`/api/runs/${current}/stop`, {}); } catch (x) { complain("form", x.message); }
+};
+
+$("save").onsubmit = async e => {
+  e.preventDefault();
+  complain("name", "");
+  try {
+    await call(`/api/runs/${current}/save`, {name: $("name").value.trim()});
+    await watch(current);
+  } catch (x) { complain(x.field || "name", x.message); }
+};
+
+// -- the results ------------------------------------------------------------
+
+async function watch(id) {
+  clearTimeout(timer);
+  if (id !== current) { current = id; drawn = ""; $("cases").replaceChildren(); }
+  let run;
+  try {
+    run = await call("/api/runs/" + id);
+    complain("form", "");
+  } catch (x) {
+    complain("form", x.message);
+    timer = setTimeout(() => watch(id), 3000);
+    return;
+  }
+  if (id !== current) return;
+  draw(run);
+  if (run.status === "running") timer = setTimeout(() => watch(id), 700);
+  else info().catch(() => {});
+}
+
+function headline(run) {
+  const total = run.cases.length, count = s => run.cases.filter(c => c.status === s).length;
+  if (run.status === "running") return [run.phase, ""];
+  if (run.status === "error") return ["The run couldn't finish", "error"];
+  if (run.status === "stopped") return ["Run stopped", "stopped"];
+  if (!total) return ["No tests ran", ""];
+  if (count("passed") === total) return [total === 1 ? "The test passed" : `All ${total} tests passed`, "passed"];
+  return [`${count("passed")} of ${total} passed`, count("failed") ? "failed" : "error"];
+}
+
+function draw(run) {
+  const going = run.status === "running", [text, tone] = headline(run);
+  $("empty").hidden = true;
+  $("result").hidden = false;
+  $("run").disabled = going;
+  $("run").textContent = going ? "Running" : "Run tests";
+  $("stop").hidden = !going;
+  if (!going) { $("stop").disabled = false; $("stop").textContent = "Stop"; }
+  if ($("headline").textContent !== text) $("headline").textContent = text;
+  $("headline").className = "t-" + tone;
+  $("meta").textContent = `${site(run.url)}, started ${when(run.started)}`;
+  $("bar").replaceChildren(...run.cases.map(c => el("i", {className: c.status})));
+  const notes = [run.message, ...run.notes];
+  if (run.saved_as) notes.push(`Saved as ${run.saved_as}. Tick Regression to run these tests again.`);
+  $("notes").replaceChildren(...notes.filter(Boolean).map(t => el("p", {className: "note", textContent: t})));
+  $("activity").hidden = !run.activity.length || run.cases.length > 0;
+  $("log").textContent = run.activity.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+
+  const now = JSON.stringify(run.cases);
+  if (now !== drawn) {
+    const touched = {};
+    document.querySelectorAll(".case[data-touched]").forEach(d => touched[d.dataset.id] = d.open);
+    $("cases").replaceChildren(...run.cases.map(c => caseView(run.id, c, touched)));
+    drawn = now;
+  }
+  $("report").hidden = !run.report;
+  $("report").firstElementChild.href = `/runs/${run.id}/report.html`;
+  $("save").hidden = going || !run.can_save || !!run.saved_as;
+  $("password-warning").hidden = !run.plain_password;
+}
+
+function caseView(id, c, touched) {
+  const bad = c.steps.find(s => s.status === "failed" || s.status === "error");
+  const why = [c.note, bad && `${bad.text}: ${bad.detail}`,
+    c.status === "error" && "The step couldn't be carried out, so this test proves nothing yet"].filter(Boolean);
+  const box = el("details", {className: "case", open: touched[c.id] ?? (c.status === "failed" || c.status === "error")});
+  box.dataset.id = c.id;
+  if (c.id in touched) box.dataset.touched = 1;
+  const summary = el("summary", {onclick() { box.dataset.touched = 1; }},
+    el("b", {className: "t-" + c.status, textContent: WORD[c.status]}),
+    el("span", {className: "title", textContent: c.title}),
+    el("span", {className: "kind", textContent: KIND[c.type] + (c.duration === null ? "" : `, ${c.duration.toFixed(1)} s`)}));
+  for (const line of why) summary.append(el("span", {className: "why t-" + c.status, textContent: line}));
+  const body = el("div", {className: "body"}, el("ol", {}, ...c.steps.map(s =>
+    el("li", {className: "step" + (s.status === "waiting" || s.status === "not run" ? " idle" : "")},
+      el("small", {className: "t-" + s.status, textContent: WORD[s.status]}), el("span", {textContent: s.text})))));
+  if (c.page_errors.length) body.append(el("p", {textContent: "The page reported script errors: " + c.page_errors.join("; ")}));
+  if (c.page) body.append(el("details", {}, el("summary", {textContent: "What was on the page"}), el("pre", {textContent: c.page})));
+  if (c.trace) body.append(el("p", {}, el("a", {href: `/runs/${id}/${c.trace}`, textContent: "Download the step-by-step replay"})));
+  if (c.screenshot) body.append(el("img", {src: `/runs/${id}/${c.screenshot}`, alt: "The page when the test ended", loading: "lazy"}));
+  box.append(summary, body);
+  return box;
+}
+
+async function info() {
+  const data = await call("/api/info");
+  claude = data.claude;
+  $("claude").textContent = claude ? "Claude creates the tests" : "Working without Claude";
+  if (claude) $("ai-hint").textContent = "Claude explores the site and creates the tests. This uses your Claude API account.";
+  setMode();
+  $("past").hidden = !data.recent.length;
+  $("recent").replaceChildren(...data.recent.map(r => el("li", {},
+    el("button", {type: "button", onclick() { watch(r.id); $("out").scrollIntoView(); }},
+      el("b", {textContent: r.status === "done" ? `${r.passed} of ${r.total} passed` : r.status === "stopped" ? "Stopped" : "Didn't finish"}),
+      el("span", {textContent: site(r.url)}), el("span", {textContent: when(r.started)})))));
+  return data;
+}
+
+setMode();
+info().then(d => d.running && watch(d.running)).catch(x => complain("form", x.message));
+}
+</script>
+</body>
+</html>

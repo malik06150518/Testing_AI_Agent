@@ -1,22 +1,18 @@
 """Connects the agent to pytest. pytest-playwright supplies the browser and --headed."""
-import json
-from datetime import date
 from pathlib import Path
 
 import pytest
 
 from agent import llm
 from agent.demo import demo_server
-from agent.models import Suite
 from agent.planner import plan_goal
 from agent.report import write_report
 from agent.results import find_source, load_results
 from agent.runner import run_case
 from agent.scoring import score_run, score_test
+from agent.suites import compare, load_baseline, load_suites, update_baseline
 
 ROOT = Path(__file__).parent
-SUITES = ROOT / "suites"
-BASELINE = SUITES / "baseline.json"
 REPORT = ROOT / "reports" / "latest"
 
 
@@ -47,17 +43,12 @@ def _suite_url(config, suite):
     return config.getoption("base_url") or suite.base_url
 
 
-def _suites():
-    return [(path.name.removesuffix(".suite.json"), Suite.load(path))
-            for path in sorted(SUITES.glob("*.suite.json"))]
-
-
 def pytest_generate_tests(metafunc):
     if "suite_case" in metafunc.fixturenames:
         metafunc.parametrize("suite_case", [
             pytest.param((name, suite, case), id=f"{name}-{case.id}",
                          marks=[getattr(pytest.mark, case.type), pytest.mark.regression])
-            for name, suite in _suites() for case in suite.cases])
+            for name, suite in load_suites() for case in suite.cases])
     if "external_test" in metafunc.fixturenames:
         path = metafunc.config.getoption("audit_file")
         tests = []
@@ -108,21 +99,16 @@ def ai_agent(run_agent_case, request):
 
 @pytest.fixture(scope="session")
 def baseline():
-    return json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
+    return load_baseline()
 
 
 @pytest.fixture
 def run_suite_case(run_agent_case, baseline, request):
     def run(name, suite, case):
         key = f"{name}-{case.id}"
-        known = baseline.get("results", {}).get(key)
 
         def note(result):
-            if result.status == "passed":
-                return "fixed since the baseline" if known and known != "passed" else ""
-            if known == "passed":
-                return f"REGRESSION: passed in the baseline of {baseline['date']}"
-            return "already failing in the baseline" if known else "not in the baseline"
+            return compare(baseline, key, result.status)
 
         result = run_agent_case(case, _suite_url(request.config, suite), key, note)
         request.config.stash[STATE].statuses[key] = result.status
@@ -138,7 +124,7 @@ def audit(run_agent_case, request):
 
     def run(test):
         result = None
-        for name, suite in _suites():
+        for name, suite in load_suites():
             for case in suite.cases:
                 if case.source_ref == test.id and test.status != "skipped":
                     result = run_agent_case(case, _suite_url(config, suite), f"{name}-{case.id}")
@@ -167,11 +153,7 @@ def pytest_terminal_summary(terminalreporter, config):
         write(f"{run_score.verdict}, score {run_score.score}/100"
               + (f": {'; '.join(run_score.reasons)}" if run_score.reasons else ""))
     if config.getoption("update_baseline") and state.statuses:
-        old = json.loads(BASELINE.read_text(encoding="utf-8")) if BASELINE.exists() else {}
-        results = {**old.get("results", {}), **state.statuses}
-        BASELINE.write_text(json.dumps({"date": date.today().isoformat(),
-                                        "results": dict(sorted(results.items()))}, indent=2) + "\n",
-                            encoding="utf-8")
+        update_baseline(state.statuses)
         write(f"baseline updated with {len(state.statuses)} results")
     if state.cases or state.scores:
         write(f"agent report: {write_report(REPORT, state.cases, state.scores, run_score)}")

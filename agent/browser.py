@@ -139,6 +139,9 @@ class BrowserSession:
             self.page.wait_for_timeout(100)
             waited += 100
 
+    def visible(self, target):
+        return any(l.filter(visible=True).count() for l in self._strategies(target, "click"))
+
     # -- steps ---------------------------------------------------------------
 
     def do(self, step):
@@ -190,6 +193,8 @@ class BrowserSession:
                     self.find(step.target, "click")
                 except StepError as e:
                     raise CheckFailed(str(e)) from e
+            elif step.action == "expect_gone":
+                self._wait_until_gone(step.target)
             elif step.action == "expect_value":
                 expect(self.find(step.target, "fill")).to_have_value(value, timeout=self.timeout)
         except AssertionError:
@@ -198,6 +203,22 @@ class BrowserSession:
             raise CheckFailed(wanted[step.action]) from None
         except PlaywrightError as e:
             raise StepError(_first_line(e)) from e
+
+
+    def _wait_until_gone(self, target):
+        """Gone twice, half a second apart: while a page reloads, everything is gone for a moment."""
+        waited = 0
+        while True:
+            self.page.wait_for_load_state("load")
+            if not self.visible(target):
+                self.page.wait_for_timeout(500)
+                self.page.wait_for_load_state("load")
+                if not self.visible(target):
+                    return
+            if waited >= self.timeout:
+                raise CheckFailed("it is still there")
+            self.page.wait_for_timeout(100)
+            waited += 100
 
 
 def _first_line(error):
