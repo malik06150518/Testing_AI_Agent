@@ -21,7 +21,14 @@ or set `ANTHROPIC_API_KEY` as an environment variable. API use is billed to that
 
 ## Use it from a web page
 For testers who don't want to touch code. In PyCharm, run **Tester UI** (or `python tester_ui.py`) and
-leave it running. A page opens at http://127.0.0.1:8765/, where the tester gives:
+leave it running. A page opens at http://127.0.0.1:8765/.
+
+The first step is a choice:
+
+- **Run existing tests** lists the tests saved from this page. Pick a set to run it again. A test that passed
+  when it was saved and fails now is marked as a regression.
+  It also lists suites made with `main.py`.
+- **Create new tests** asks for the three things below.
 
 1. **Website address**, or `demo` for the practice shop.
 2. **Instruction**, in their own words or as exact steps.
@@ -31,12 +38,18 @@ leave it running. A page opens at http://127.0.0.1:8765/, where the tester gives
      things out on the site first, so expected texts are what the site shows now: read them.
    - *Exact steps*: one test per line in the phrases listed under "Write tests by hand". Start a line
      with `Negative:` or `E2E:` to set its type.
-3. **What to test**: functional, negative, end to end, regression.
+3. **What to test**: functional, negative, end to end. Tick Regression to save the tests that pass, to run again later.
 
 Results appear as each test finishes, with steps, screenshots and a link to the full report. **Save
-tests** keeps them in `suites/` with their current results as the baseline; ticking Regression runs
-the saved tests for that address again. If there are none, it creates them from the instruction and
-saves those that pass. Runs are kept in `reports/ui/`, including the instruction as
+tests** writes them to `tests/created/test_<name>.py`, an ordinary pytest file, and remembers the current
+results as the baseline. Open the file in PyCharm to change it: each line is one step, in the phrases
+under "Write tests by hand". The page reads the same file, so an edit counts in both places. A test you
+turn into other Python code still runs in PyCharm, and the page says that it left it out.
+
+If a saved test needs a password, set `TESTER_PASSWORD` in PyCharm's run configuration. The page asks
+for it instead.
+
+Runs are kept in `reports/ui/`, including the instruction as
 typed, so put passwords under **Login details** instead. That password is kept in memory only, for one
 run, and tests refer to it as `{{env:TESTER_PASSWORD}}`. For other secrets write `{{env:NAME}}` and set
 them in the run configuration, and keep that configuration out of Git.
@@ -142,8 +155,27 @@ These goals use no AI, only the phrases below. Anything else is refused rather t
 - `log in with username 'u' and password 'p'` (also finds forms labelled Email, Sign in and so on)
 - `type 'value' into the 'Field' field`, `select 'option' from the 'Field' list`
 - `click 'Name'`, `press 'Enter'`, `open '/path'`
-- `verify 'text' is shown`, `verify 'text' is not shown`, `verify the url contains 'text'`.
+- `verify 'text' is shown`, `verify 'text' is not shown`, `verify the url contains 'text'`, `verify the page has content`.
   `check`, `confirm` and `assert` work in place of `verify`.
+- To name one exact element: `the username field`, `the password field`, `the login button`,
+  `the button named 'Save'` (or `link`, `checkbox` and other roles), `the field labelled 'Name'`,
+  `the field with placeholder 'Name'`, `the text 'Hi'`, `the element with test id 'x'`,
+  `the element matching 'css'`. Use these in `click ...`, `tick ...`, `type 'x' into ...`,
+  `select 'x' from ...`, `press 'Enter' in ...`, `verify ... is there`, `is gone` or `contains 'x'`.
+
+Files in `tests/created` use `run_steps` instead, with one phrase per line:
+```python
+URL = "https://staging.example.com"
+
+@pytest.mark.negative
+def test_empty_search(run_steps):
+    "An empty search is refused"
+    run_steps(
+        "click 'Search'",
+        "verify 'Type something first' is shown",
+        start="/search",
+    )
+```
 
 ## Try it on a broken app
 Set the environment variable `DEMO_BUG=login` (any password works) or `DEMO_BUG=total` (wrong
@@ -158,12 +190,13 @@ total), run Regression, and see it caught.
 ```
 tester_ui.py         serves the tester's page     web/              the page itself
 agent/service.py     runs tests for the page      agent/suites.py   saved suites, baseline
-agent/drafter.py     creates tests without AI
+agent/drafter.py     creates tests without AI    agent/created.py  writes and reads tests/created
 main.py              creates suites from an instruction
 conftest.py          connects the agent to pytest
 agent/planner.py     fixed-phrase planner and AI planner
 agent/browser.py     carries out single steps    agent/runner.py   runs a case
 agent/results.py     reads other tools' files    agent/scoring.py  scores them
 agent/llm.py         all calls to Claude         agent/report.py   HTML and JSON report
+tests/created/       tests saved from the page
 suites/              saved suites and baseline   demo_app/         app to practise on
 ```

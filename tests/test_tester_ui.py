@@ -35,7 +35,7 @@ def clean_password(monkeypatch):
 @pytest.fixture
 def ui(tmp_path):
     (tmp_path / "suites").mkdir()
-    server = Server(0, Service(tmp_path / "runs", tmp_path / "suites"))
+    server = Server(0, Service(tmp_path / "runs", tmp_path / "suites", tmp_path / "created"))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
     server.shutdown()
@@ -92,15 +92,22 @@ def test_tester_runs_saves_and_replays(ui, page, no_claude):
 
     page.get_by_label("Name", exact=True).fill("shop")
     page.get_by_role("button", name="Save tests").click()
-    expect(page.get_by_text("Saved as shop.")).to_be_visible()
+    expect(page.get_by_text("Saved as tests/created/test_shop.py.")).to_be_visible()
     assert list(load_baseline(ui.service.suites)["results"].values()) == ["passed"] * 3
 
-    for kind in ("Functional", "Negative", "End to end"):
-        page.get_by_label(kind).uncheck()
-    page.get_by_label("Regression").check()
+    page.get_by_label("Run existing tests").check()
+    expect(page.get_by_label("Website address")).to_be_hidden()
+    expect(page.get_by_label("shop")).to_be_checked()  # the only one there is
     run(page)
     expect(page.get_by_text("Regression, ")).to_have_count(3, timeout=60_000)
     finish(page, "All 3 tests passed")
+
+    file = ui.service.created / "test_shop.py"  # change a test, as in PyCharm
+    file.write_text(file.read_text(encoding="utf-8").replace("Total: $20", "Total: $99"), encoding="utf-8")
+    run(page)
+    finish(page, "2 of 3 passed")
+    expect(page.get_by_text("Check that 'Total: $99' is shown: text is not shown")).to_be_visible()
+    expect(page.get_by_text("REGRESSION: passed in the baseline")).to_be_visible()
 
 
 def test_tester_sees_a_bug(ui, page, no_claude, monkeypatch):
@@ -152,20 +159,52 @@ def test_claude_plans_from_free_text(ui, page, monkeypatch):
     assert "Try the login" in asked and "functional, negative." in asked
 
 
-def test_tests_are_created_and_kept_when_only_regression_is_ticked(ui, page, no_claude):
+def test_regression_saves_new_tests_for_later(ui, page, no_claude):
     page.goto(ui.url)
     fill(page, "demo", LOGIN, exact=False)
-    for kind in ("Functional", "Negative", "End to end"):
-        page.get_by_label(kind).uncheck()
     page.get_by_label("Regression").check()
     run(page)
     finish(page, "All 4 tests passed")
-    expect(page.get_by_text("new ones were created from your instruction")).to_be_visible()
-    expect(page.get_by_text("Saved as demo.")).to_be_visible()
+    expect(page.get_by_text("Saved as tests/created/test_demo.py.")).to_be_visible()
 
-    run(page)  # the same form again now replays them
+    page.get_by_label("Run existing tests").check()
+    run(page)
     expect(page.get_by_text("Regression, ")).to_have_count(4, timeout=60_000)
     finish(page, "All 4 tests passed")
+
+
+def test_existing_tests_can_be_chosen(ui, page, no_claude):
+    for name, lines in (("cart", GOOD), ("logins", f"{GOOD}\n{WRONG}")):
+        _, started = post(ui, "api/runs", {"url": "demo", "instruction": lines, "scope": ["functional"]})
+        wait_for(ui, started["id"])
+        ui.service.save(started["id"], name)
+    (ui.service.created / "test_broken.py").write_text("def (")  # must not take the page down
+
+    page.goto(ui.url)
+    expect(page.get_by_label("Run existing tests")).to_be_checked()
+    expect(page.get_by_text("Practice shop, 2 tests")).to_be_visible()
+    run(page)
+    expect(page.locator("#suite-error")).to_have_text("Choose which tests to run.")
+    page.get_by_label("broken").check()
+    run(page)
+    expect(page.locator("#suite-error")).to_contain_text("test_broken.py has a mistake in line 1")
+    page.get_by_label("cart").check()
+    run(page)
+    finish(page, "The test passed")
+    expect(page.locator("#meta")).to_contain_text("cart, Practice shop")
+
+    page.get_by_label("Create new tests").check()
+    page.get_by_role("button", name="Use these settings again").click()
+    expect(page.get_by_label("cart")).to_be_checked()
+
+
+def test_without_saved_tests_the_page_offers_to_create_some(ui, page, no_claude):
+    page.goto(ui.url)
+    expect(page.get_by_label("Create new tests")).to_be_checked()
+    page.get_by_label("Run existing tests").check()
+    expect(page.get_by_text("You have no saved tests yet")).to_be_visible()
+    page.get_by_role("button", name="Create new tests").click()
+    expect(page.get_by_label("Website address")).to_be_focused()
 
 
 def test_typed_password_is_used_but_never_stored(ui, page, no_claude):
@@ -174,23 +213,27 @@ def test_typed_password_is_used_but_never_stored(ui, page, no_claude):
         page.get_by_label("Website address").fill(site)
         page.get_by_role("button", name="Login", exact=True).click()
         page.keyboard.type("tomsmith")
-        page.get_by_label("Password").fill(SECRET)
+        page.get_by_label("Password", exact=True).fill(SECRET)
         page.get_by_label("Regression").check()
         run(page)
         finish(page, "All 4 tests passed")
         expect(page.get_by_text("Saved as ")).to_be_visible()
         assert SECRET not in page.evaluate("JSON.stringify(localStorage)")
-        for folder in (ui.service.folder, ui.service.suites):
+        for folder in (ui.service.folder, ui.service.suites, ui.service.created):
             for file in filter(lambda f: f.is_file(), folder.rglob("*")):
                 assert SECRET.encode() not in file.read_bytes(), file
 
+        page.get_by_label("Run existing tests").check()  # the same site, so it needn't be typed again
+        expect(page.get_by_label("Password for these tests")).to_have_value(SECRET)
         page.reload()  # the form comes back, without the password
         expect(page.get_by_label("Username")).to_have_value("tomsmith")
-        for kind in ("Functional", "Negative", "End to end"):
-            page.get_by_label(kind).uncheck()
+        page.get_by_label("Run existing tests").check()
         run(page)
-        finish(page, "2 of 4 passed")
-        expect(page.get_by_text("enter the password under Login details").first).to_be_visible()
+        expect(page.get_by_text("Enter the password they need.")).to_be_visible()
+        page.get_by_label("Password for these tests").fill(SECRET)
+        run(page)
+        expect(page.get_by_text("Regression, ")).to_have_count(4, timeout=60_000)
+        finish(page, "All 4 tests passed")
 
 
 def test_page_keeps_up_when_a_test_stops_halfway(ui, page, no_claude, monkeypatch):
@@ -267,16 +310,21 @@ def test_steps_are_described_in_plain_words():
     assert [describe(s) for s in goal.steps][1:3] == ["Type 'x' into 'F'", "Choose 'o' from 'L'"]
 
 
-def test_regression_needs_an_instruction_when_nothing_is_saved(ui, no_claude):
-    status, answer = post(ui, "api/runs", {"url": "demo", "instruction": "", "scope": ["regression"]})
-    assert status == 400 and answer["field"] == "instruction"
+@pytest.mark.parametrize("form, field", [
+    ({"url": "demo", "instruction": "", "scope": ["functional"]}, "instruction"),
+    ({"url": "demo", "instruction": GOOD, "scope": []}, "scope"),
+    ({"action": "existing"}, "suite"),
+    ({"action": "existing", "suite": "../secret"}, "suite")])
+def test_incomplete_forms_are_refused(ui, no_claude, form, field):
+    status, answer = post(ui, "api/runs", form)
+    assert status == 400 and answer["field"] == field and ui.service.current is None
 
 
 def test_plain_passwords_are_not_saved_without_asking(ui, no_claude):
     with demo_server(bug="") as site:
         _, started = post(ui, "api/runs", {"url": site, "instruction": LOGIN, "scope": ["regression"], "mode": "ai"})
         result = wait_for(ui, started["id"])
-    assert result["can_save"] and not result["saved_as"] and not list(ui.service.suites.iterdir())
+    assert result["can_save"] and not result["saved_as"] and not ui.service.created.exists()
 
 
 def test_only_one_run_at_a_time_and_it_can_be_stopped(ui, no_claude):
@@ -314,9 +362,11 @@ def test_files_outside_a_run_are_not_served(ui):
 
 def test_saving_never_replaces_a_suite(ui):
     (ui.service.suites / "shop.suite.json").write_text("{}")
+    ui.service.created.mkdir()
+    (ui.service.created / "test_cart.py").write_text("")
     folder = ui.service.folder / "1"
     folder.mkdir(parents=True)
     (folder / "run.json").write_text(json.dumps({"new_cases": [{}], "can_save": True}))
-    for name in ("shop", "../x", ""):
+    for name in ("shop", "cart", "../x", ""):
         with pytest.raises(FormError):
             ui.service.save("1", name)

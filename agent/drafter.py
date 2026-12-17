@@ -11,7 +11,7 @@ from playwright.sync_api import Error as PlaywrightError
 
 from agent.browser import BrowserSession, StepError
 from agent.models import ENV, Step, Target, TestCase, resolve_env
-from agent.planner import Q, plan_goal
+from agent.planner import plan_goal
 
 MAX_LINKS = 5
 TOPICS = {
@@ -37,6 +37,7 @@ RISKY = r"log ?out|sign ?out|log ?off|delete|remove|cancel|unsubscribe|buy|pay|c
 MESSAGE = r"invalid|incorrect|wrong|error|required|fail|not match|try again|denied|unknown|not found|enter|must|empty"
 LOGOUT = r"^(log|sign) ?(out|off)"
 
+Q = r"""(?:'([^']*)'|"([^"]*)")"""  # quoted text in an instruction
 MADE_UP_PASSWORD = "wrong-password-1"  # used to check that a wrong password is refused
 
 
